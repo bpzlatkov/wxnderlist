@@ -55,6 +55,19 @@ services:
   app:
     build: .
     restart: unless-stopped
+    # Not root, with no rights to become it, and nothing in the image can change. It has no shell
+    # (docs/self-hosting.md, "Looking inside"). Any user works, without building again.
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    read_only: true
+    security_opt:
+      - "no-new-privileges=true"
+    cap_drop:
+      - ALL
+    tmpfs:
+      - "/tmp:mode=1777"
+    volumes:
+      # Temporary files. On disk, not in memory: someone's backup can be 2 GB.
+      - tmp:/var/tmp
     depends_on:
       db:
         condition: service_healthy
@@ -64,7 +77,7 @@ services:
       - "${WX_LISTEN:-0.0.0.0}:${WX_APP_PORT:-4000}:4000"
     # Healthy once it answers (migrations run first): `docker compose up -d --wait` waits for it.
     healthcheck:
-      test: ["CMD", "curl", "-fs", "http://localhost:4000/_health"]
+      test: ["CMD", "/app/health"]
       interval: 5s
       start_period: 120s
       retries: 20
@@ -91,3 +104,4 @@ services:
 volumes:
   db:
   storage:
+  tmp:

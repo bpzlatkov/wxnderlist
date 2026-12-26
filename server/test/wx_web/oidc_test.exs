@@ -80,31 +80,6 @@ defmodule WxWeb.OIDCTest do
     assert q["scope"] =~ "openid"
   end
 
-  # config/runtime.exs reads them for every environment but this one, so it's read here as a dev server does.
-  defp from_env(env) do
-    before = Map.new(env, fn {name, _} -> {name, System.get_env(name)} end)
-    System.put_env(env)
-
-    try do
-      Config.Reader.read!("config/runtime.exs", env: :dev, target: :host)[:wxnderlist][:oidc]
-    after
-      System.put_env(before)
-    end
-  end
-
-  test "OIDC_ISSUER is used as it's typed: a slash at the end has to match the provider's own" do
-    client = %{"OIDC_CLIENT_ID" => "c", "OIDC_CLIENT_SECRET" => "s", "OIDC_ONLY" => nil}
-
-    for issuer <- ["https://id.example.com", "https://id.example.com/application/o/wxnderlist/"] do
-      assert %{issuer: ^issuer} = from_env(Map.put(client, "OIDC_ISSUER", issuer))
-    end
-
-    # Off without it, and not half on.
-    assert from_env(Map.put(client, "OIDC_ISSUER", "")) == nil
-    assert_raise RuntimeError, ~r/OIDC_CLIENT_SECRET/, fn -> from_env(%{client | "OIDC_CLIENT_SECRET" => nil} |> Map.put("OIDC_ISSUER", "https://id.example.com")) end
-    assert_raise RuntimeError, ~r/OIDC_ONLY/, fn -> from_env(%{client | "OIDC_ONLY" => "on"} |> Map.put("OIDC_ISSUER", nil)) end
-  end
-
   test "an account with the provider's verified email: linked, signed in, and said so", %{idp: idp} do
     ann = user!("ann")
     user = idp |> sign_in_as(claims("ann-sub", ann.email)) |> signed_in()
@@ -377,6 +352,31 @@ defmodule WxWeb.OIDCTest do
 
     assert log =~ "OIDC sign-in failed at the provider: invalid_scope"
     refute log =~ "ann@example.com"
+  end
+
+  # config/runtime.exs reads them for every environment but this one, so it's read here as a dev server does.
+  defp from_env(env) do
+    before = Map.new(env, fn {name, _} -> {name, System.get_env(name)} end)
+    System.put_env(env)
+
+    try do
+      Config.Reader.read!("config/runtime.exs", env: :dev, target: :host)[:wxnderlist][:oidc]
+    after
+      System.put_env(before)
+    end
+  end
+
+  test "OIDC_ISSUER is used as it's typed: a slash at the end has to match the provider's own" do
+    client = %{"OIDC_CLIENT_ID" => "c", "OIDC_CLIENT_SECRET" => "s", "OIDC_ONLY" => nil}
+
+    for issuer <- ["https://id.example.com", "https://id.example.com/application/o/wxnderlist/"] do
+      assert %{issuer: ^issuer} = from_env(Map.put(client, "OIDC_ISSUER", issuer))
+    end
+
+    # Off without it, and not half on.
+    assert from_env(Map.put(client, "OIDC_ISSUER", "")) == nil
+    assert_raise RuntimeError, ~r/OIDC_CLIENT_SECRET/, fn -> from_env(%{client | "OIDC_CLIENT_SECRET" => nil} |> Map.put("OIDC_ISSUER", "https://id.example.com")) end
+    assert_raise RuntimeError, ~r/OIDC_ONLY/, fn -> from_env(%{client | "OIDC_ONLY" => "on"} |> Map.put("OIDC_ISSUER", nil)) end
   end
 
   test "off: no button, and its addresses aren't there" do

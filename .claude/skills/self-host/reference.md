@@ -171,7 +171,7 @@ Add them to `.env`, then run `bin/self-host setup --yes`. `.env.example` describ
 
 ## When something goes wrong
 
-Start with `bin/self-host status`. Then look at the logs: `docker compose logs --tail 50 app` (or `storage`, `db`), and `docker compose ps`.
+Start with `bin/self-host status`. Then look at the logs: `docker compose logs --tail 50 app` (or `storage`, `db`), and `docker compose ps`. The server's container has no shell: docs/self-hosting.md, "Looking inside", says what works in it.
 
 | It says | What to do |
 |---|---|

@@ -492,6 +492,24 @@ We haven't tested this ourselves. [Someone who runs it on a DS224+](https://gith
 - For nightly backups, run `bin/self-host backup --nightly` once. It shows the command to put in Task Scheduler.
 - For https with Synology's own reverse proxy or another one, see [Your own reverse proxy](#your-own-reverse-proxy).
 
+## Looking inside
+
+The server's container doesn't run as root. It has no shell and no tools such as `curl`, and nothing in its image can change. What it writes goes to two places: `/tmp`, in memory, and `/var/tmp`, a volume for temporary files such as a backup someone downloads. Nothing in them has to be kept. The database and the files have their own containers.
+
+The server's own commands work:
+
+```bash
+docker compose exec app /app/health                                         # does it answer?
+docker compose exec app /app/bin/wxnderlist remote                          # an Elixir prompt on the running server (Ctrl+C twice to leave)
+docker compose exec app /app/bin/wxnderlist rpc 'IO.puts(System.version())'  # one line of Elixir
+```
+
+For other tools, start a container that has them beside it: `docker run --rm -it --network container:wxnderlist-app-1 --pid container:wxnderlist-app-1 busybox`.
+
+It runs as user and group 1000. To use others, set `APP_UID` and `APP_GID` in `.env` and run `docker compose up -d`. There's nothing to build again and no folder to change.
+
+With a compose file of your own, run the image the way [`compose.yaml`](../compose.yaml) does: a volume at `/var/tmp`, a tmpfs at `/tmp`, and `["CMD", "/app/health"]` as the health check. With `FILES_DIR`, the folder has to belong to the server's user.
+
 ## In one container
 
 The server, its database and the files can run together in one container, with everything they keep in one volume. `bin/self-host` doesn't work with it: you run it with Docker yourself. There's one port and one address, also for files.

@@ -77,8 +77,11 @@ save_files='
   [ $result -le 1 ]'
 
 in_storage() {
-  $docker run --rm -i --name "$(project)-files-$$" --volumes-from "$1" --workdir /var/lib/garage --entrypoint sh "$(sed -n 's/^ *image: \(postgres:.*\)/\1/p' compose.yaml)" -c "$2"
+  $docker run --rm -i --name "$(project)-files-$$" --volumes-from "$1" --workdir /var/lib/garage --entrypoint sh "$(postgres_image)" -c "$2"
 }
+
+# Which one compose.yaml has. It has tar and a shell, which storage's and the server's haven't.
+postgres_image() { sed -n 's/^ *image: \(postgres:.*\)/\1/p' compose.yaml; }
 
 checksums() { (cd "$1" && openssl dgst -r -sha256 database.dump files.tgz env); }
 

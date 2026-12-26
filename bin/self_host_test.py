@@ -32,7 +32,8 @@ case "$*" in
   *pg_dump*) [ ! -f "$STATE/no-dump" ] && echo "the database" ;;
   *"pg_restore --list"*) cat >/dev/null ;;
   *pg_restore*) cat > "$STATE/restored-database" ;;
-  *save_files*) cat "$STATE/files-said" >&2; tar -cf - -T /dev/null ;;
+  *save_files*) cat "$STATE/files-said" ;;
+  "run "*"-cf - ."*) tar -cf - -T /dev/null ;;
   "run "*"tar xz") cat > "$STATE/restored-files" ;;
   "run "*) echo "the files" | gzip ;;
   *"/app/people remove"*--yes) echo "Removed." ;;
@@ -404,6 +405,15 @@ class SelfHost(unittest.TestCase):
         for path in copied:
             self.assertIn(f"!{path}", allowed)
 
+    def test_the_server_needs_no_shell(self):
+        """Its image has none, so nothing may ask for one in its container."""
+        with open(f"{REPO}/compose.yaml") as f:
+            app = f.read().split("\n  app:\n")[1].split("\nvolumes:\n")[0]
+        self.assertNotIn("CMD-SHELL", app)
+        for name in os.listdir(f"{REPO}/bin/self-host.d"):
+            with open(f"{REPO}/bin/self-host.d/{name}") as f:
+                self.assertNotRegex(f.read(), r"--entrypoint (ba)?sh app|exec (-T )?app (ba)?sh")
+
     # --- backups
 
     def backups(self, folder="backups"):
@@ -760,6 +770,9 @@ class SelfHost(unittest.TestCase):
             self.assertEqual(f.read().strip(), self.env_file()["SECRET_KEY_BASE"])
         self.assertEqual(os.stat(f"{self.repo}/out").st_mode & 0o777, 0o700)
         self.assertIn("still running", self.out)
+        # What it made on the way is gone too: the container, and the files in the volume.
+        self.assertRegex(self.get("calls"), r"rm -f wxnderlist-export-\d+")
+        self.assertRegex(self.get("calls"), r"rm -rf /var/tmp/wx-backup-export-\d+")
         self.fails("export", "out")
         self.assertIn("already there", self.out)
         self.ok("stop")

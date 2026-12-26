@@ -3,6 +3,11 @@
 # shared fixtures in): `docker build -t wxnderlist .`
 # Run it with Postgres and S3-compatible storage: see compose.yaml and
 # docs/self-hosting.md.
+#
+# Two images come out of it:
+#   the last stage (the default): never root, and no shell or other tools. compose.yaml runs it.
+#   --target system: the same release on the full Elixir image. For Fly, where only root can raise
+#   the open-files limit (fly.toml), and for all-in-one/, which adds Postgres.
 
 FROM elixir:1.19 AS build
 
@@ -58,4 +63,39 @@ ARG GIT_SHA
 ENV WX_GIT_SHA=${GIT_SHA}
 ENV PHX_SERVER=true PORT=4000
 EXPOSE 4000
+ENTRYPOINT ["/app/entrypoint"]
+
+# What the image without a shell gets: the release, and a program in place of its shell scripts.
+FROM build AS rootfs
+COPY bin/container-launcher.rs /src/container-launcher.rs
+RUN set -eu; \
+    . /etc/os-release; \
+    [ "$VERSION_ID" = 13 ] || { echo "elixir:1.19 is on Debian $VERSION_ID now: use distroless/cc-debian$VERSION_ID below" >&2; exit 1; }; \
+    rustc --edition 2021 --test -o /tmp/launcher-test /src/container-launcher.rs; /tmp/launcher-test; \
+    mkdir -p /out; cp -R _build/prod/rel/wxnderlist /out/app; cd /out/app; \
+    rustc --edition 2021 -C opt-level=s -C strip=symbols -o bin/wxnderlist /src/container-launcher.rs; \
+    for name in entrypoint people sign-in-link health; do ln -s bin/wxnderlist "$name"; done; \
+    # Scripts that need a shell, and Erlang's tools for developing.
+    rm -f bin/*.bat releases/*/elixir releases/*/iex releases/*/env.sh releases/*/env.bat; \
+    (cd erts-*/bin && rm -f erl start ./*.src ct_run dialyzer dyn_erl erl_call erlc escript heart run_erl to_erl typer yielding_c_fun); \
+    chmod -R a+rX /out/app; \
+    # What Erlang needs that distroless/cc lacks: a library, UTF-8, and what's known about terminals (`remote`).
+    lib="usr/lib/$(gcc -print-multiarch)"; \
+    mkdir -p "/out/$lib" /out/usr/share /out/usr/lib/locale; cp -R /usr/lib/locale/C.utf8 /out/usr/lib/locale/; \
+    cp -L "/$lib/libtinfo.so.6" "/out/$lib/"; cp -R /usr/share/terminfo /out/usr/share/terminfo
+
+# glibc from the same Debian as the build. Nothing in it is writable by the server: temporary files
+# go to /var/tmp (as big as a backup: compose.yaml has a volume there), and /tmp.
+FROM gcr.io/distroless/cc-debian13
+# Any user works, also one given at runtime (docker run --user): everyone can read the files.
+ARG APP_UID=1000
+ARG APP_GID=1000
+COPY --from=rootfs /out/ /
+WORKDIR /app
+# The commit this was built from, shown by /_health and Settings.
+ARG GIT_SHA
+ENV WX_GIT_SHA=${GIT_SHA}
+ENV PHX_SERVER=true PORT=4000 LANG=C.UTF-8 HOME=/tmp TMPDIR=/var/tmp
+EXPOSE 4000
+USER ${APP_UID}:${APP_GID}
 ENTRYPOINT ["/app/entrypoint"]

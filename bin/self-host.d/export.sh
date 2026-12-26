@@ -12,10 +12,17 @@ export_server() {
   say "Saving the database"
   $compose exec -T db pg_dump -U wx -Fc wxnderlist </dev/null > "$folder.part/database.dump" || die "Couldn't save the database. Nothing was made."
   say "Saving the files"
-  # What it says goes to its errors; the files come out of it as one tar.
-  said=$($compose run --rm --no-deps -T --entrypoint sh app -c '
-    /app/bin/wxnderlist eval "Wx.Release.save_files(\"/tmp/export\")" >&2 && tar -C /tmp/export -cf - .' </dev/null 2>&1 > "$folder.part/files.tar") &&
+  # The server's image has no tar, so Postgres's reads the files from the volume they're saved in.
+  # Left there by an export that was cut off, the server deletes them (Wx.Backup.sweep_temp).
+  local saver temp
+  saver="$(project)-export-$$" temp=/var/tmp/wx-backup-export-$$
+  trap '$docker rm -f "$saver" >/dev/null 2>&1; rm -rf "$folder.part"' EXIT
+  said=$($compose run --no-deps -T --name "$saver" --entrypoint /app/bin/wxnderlist app \
+    eval "Wx.Release.save_files(\"$temp\")" </dev/null 2>&1) &&
+    $docker run --rm --volumes-from "$saver" --entrypoint sh "$(postgres_image)" -c "
+      tar -C $temp -cf - .; result=\$?; rm -rf $temp; exit \$result" </dev/null > "$folder.part/files.tar" &&
     tar -tf "$folder.part/files.tar" >/dev/null || die "Couldn't save the files. Nothing was made."
+  $docker rm -f "$saver" >/dev/null 2>&1
   said=$(say "$said" | grep "^files ")
   case $said in
     "files "*" missing 0") ;;

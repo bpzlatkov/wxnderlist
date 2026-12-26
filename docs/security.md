@@ -70,6 +70,10 @@ Deleted things are hidden at once and can be deleted permanently later ([deleted
 
 Tests run on a developer's machine, not in CI. Nothing in the repository's automation holds credentials for the app, its data or its servers. Cloudflare Pages pulls the repository itself to publish `site/`.
 
+## The server's container
+
+The image runs as user 1000, never as root. It has no shell, package manager or other tools. `compose.yaml` also makes its file system read-only, drops every capability and forbids gaining new ones. Two servers use the Dockerfile's `system` image, which has a shell and starts as root, then runs the server as a user of its own: on Fly, to raise the open-files limit, and [in one container](self-hosting.md#in-one-container), to run Postgres too.
+
 ## In the code
 
 Older migrations mention encrypted lists. They were removed before anyone used them, and `20261206000000_remove_encrypted_lists` refuses to run on a database that still has one.

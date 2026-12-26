@@ -153,7 +153,7 @@ defmodule Wx.Release do
   A self-hosted server's people from the command line (`Wx.People`), with what was typed as
   data: `["add", "ann@example.com", "--name", "Ann Avery", "--admin"]`. Prints how it went;
   `:ok` or `:error`. `bin/self-host people`, `add`, `admin`, `member` and `remove` run it, through
-  `docker compose exec app /app/people …` (bin/container-people).
+  `docker compose exec app /app/people …` (bin/container-people, and bin/container-launcher.rs where there's no shell).
 
   Adding an admin who's already there makes them one, so it's safe to run again.
   """
