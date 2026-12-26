@@ -174,6 +174,90 @@ defmodule WxWeb.OIDCTest do
     refute log =~ ann.email
   end
 
+  # The picture is taken in the background: wait for it.
+  defp pictures_taken do
+    for pid <- Task.Supervisor.children(Wx.RequestSupervisor) do
+      ref = Process.monitor(pid)
+      assert_receive {:DOWN, ^ref, :process, _, _}
+    end
+  end
+
+  @png <<0x89, "PNG", 0x0D, 0x0A, 0x1A, 0x0A, "first picture">>
+  @jpeg <<0xFF, 0xD8, 0xFF, 0xE0, "second picture">>
+
+  test "the provider's picture is used unless they chose one, and kept in step with it", %{idp: idp} do
+    ann = user!("ann")
+    url = FakeOIDC.picture(idp, "ann", @png)
+    idp |> sign_in_as(claims("ann-sub", ann.email, %{"picture" => url})) |> signed_in()
+    pictures_taken()
+    first = Repo.get!(User, ann.id)
+    assert first.avatar_key =~ ~r"\Aavatars/#{ann.id}/" and first.oidc_avatar_key == first.avatar_key
+    assert Wx.Storage.Memory.get(first.avatar_key) == @png
+    assert first.revision > ann.revision
+
+    # The same picture again: nothing changes.
+    idp |> sign_in_as(claims("ann-sub", ann.email, %{"picture" => url})) |> signed_in()
+    pictures_taken()
+    assert Repo.get!(User, ann.id).revision == first.revision
+
+    # Changed at the provider: the new one, and the old one's bytes go.
+    FakeOIDC.picture(idp, "ann", @jpeg)
+    idp |> sign_in_as(claims("ann-sub", ann.email, %{"picture" => url})) |> signed_in()
+    pictures_taken()
+    second = Repo.get!(User, ann.id)
+    assert second.avatar_key != first.avatar_key and Wx.Storage.Memory.get(second.avatar_key) == @jpeg
+
+    # One she chose herself stays.
+    own = "avatars/#{ann.id}/#{Wx.UUIDv7.generate()}"
+    Wx.Storage.Memory.put(own, @png)
+    assert {:ok, _} = Wx.Api.Router.request("PUT", "users/#{ann.id}", %{"revision" => second.revision, "avatar_key" => own}, second)
+    FakeOIDC.picture(idp, "ann", @png)
+    idp |> sign_in_as(claims("ann-sub", ann.email, %{"picture" => url})) |> signed_in()
+    pictures_taken()
+    assert Repo.get!(User, ann.id).avatar_key == own
+
+    # Removing it brings the provider's back.
+    current = Repo.get!(User, ann.id)
+    assert {:ok, _} = Wx.Api.Router.request("PUT", "users/#{ann.id}", %{"revision" => current.revision, "avatar_key" => nil}, current)
+    idp |> sign_in_as(claims("ann-sub", ann.email, %{"picture" => url})) |> signed_in()
+    pictures_taken()
+    back = Repo.get!(User, ann.id)
+    assert back.avatar_key && Wx.Storage.Memory.get(back.avatar_key) == @png
+  end
+
+  test "a picture is taken only from the provider's address, only if it's an image, and not when OIDC_PICTURE is off", %{idp: idp} do
+    ann = user!("ann")
+    other_host = String.replace(FakeOIDC.picture(idp, "ann", @png), "localhost", "127.0.0.1")
+    not_image = FakeOIDC.picture(idp, "text", "<html>not a picture</html>")
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        for url <- [other_host, not_image, idp.issuer <> "/pictures/missing"] do
+          idp |> sign_in_as(claims("ann-sub", ann.email, %{"picture" => url})) |> signed_in()
+          pictures_taken()
+        end
+      end)
+
+    assert Repo.get!(User, ann.id).avatar_key == nil
+    assert log =~ "OIDC picture not taken: its address isn't at OIDC_ISSUER's scheme, host and port"
+    assert log =~ "OIDC picture not taken: it isn't a JPEG, PNG, WebP or GIF"
+    assert log =~ "OIDC picture not taken: the provider answered 404"
+    refute log =~ "/pictures/"
+
+    also(%{picture: false})
+    idp |> sign_in_as(claims("ann-sub", ann.email, %{"picture" => FakeOIDC.picture(idp, "ann", @png)})) |> signed_in()
+    pictures_taken()
+    assert Repo.get!(User, ann.id).avatar_key == nil
+  end
+
+  test "linking from Settings takes the picture too", %{idp: idp} do
+    ann = user!("ann")
+    url = FakeOIDC.picture(idp, "ann", @png)
+    link_as(idp, ann, claims("ann-sub", ann.email, %{"picture" => url}))
+    pictures_taken()
+    assert Wx.Storage.Memory.get(Repo.get!(User, ann.id).avatar_key) == @png
+  end
+
   test "groups and email from userinfo count, as Authelia gives them", %{idp: idp} do
     also(%{allowed_group: "wxnderlist"})
     self_host()

@@ -233,7 +233,7 @@ defmodule Wx.Accounts do
             # The name stays, so shared lists' history still says who did what; the
             # email, picture and Apple sign-in go (signing in with Apple again starts fresh).
             Repo.update_all(where(User, id: ^user.id),
-              set: [deleted_at: now, email: "deleted-#{user.id}@deleted.invalid", avatar_key: nil, apple_sub: nil, oidc_issuer: nil, oidc_sub: nil]
+              set: [deleted_at: now, email: "deleted-#{user.id}@deleted.invalid", avatar_key: nil, apple_sub: nil, oidc_issuer: nil, oidc_sub: nil, oidc_picture: nil, oidc_avatar_key: nil]
             )
             hashes = Repo.all(from t in Wx.ApiToken, where: t.user_id == ^user.id, select: t.token_hash)
             Repo.delete_all(where(Wx.ApiToken, user_id: ^user.id))

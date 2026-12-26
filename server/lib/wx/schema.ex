@@ -55,6 +55,9 @@ defmodule Wx.User do
     # The account at the server's identity provider that signs in to this one (Wx.OIDC).
     field :oidc_issuer, :string
     field :oidc_sub, :string
+    # The picture last taken from it (Wx.OIDC.Picture): its bytes' hash and where it's stored.
+    field :oidc_picture, :string
+    field :oidc_avatar_key, :string
     # Manages people on a self-hosted server (Wx.People). Not synced.
     field :server_admin, :boolean, default: false
     synced_fields()

@@ -44,7 +44,8 @@ if config_env() != :test do
         allowed_group: oidc.("OIDC_ALLOWED_GROUP"),
         admin_group: oidc.("OIDC_ADMIN_GROUP"),
         trust_email: oidc.("OIDC_TRUST_EMAIL") == "on",
-        only: oidc.("OIDC_ONLY") == "on"
+        only: oidc.("OIDC_ONLY") == "on",
+        picture: oidc.("OIDC_PICTURE") != "off"
       }
   end
 end

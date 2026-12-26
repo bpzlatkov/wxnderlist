@@ -441,6 +441,7 @@ OIDC_NAME=Pocket ID
 | `OIDC_GROUPS_CLAIM` | The claim with the groups. `groups` unless you set it. |
 | `OIDC_SCOPES` | `openid email profile groups` unless you set it. |
 | `OIDC_TRUST_EMAIL` | `on`: take the provider's email even when it doesn't say it's verified. Only when people can't change their own email there. |
+| `OIDC_PICTURE` | `off`: don't take people's pictures from the provider. |
 
 How it finds the account:
 
@@ -449,6 +450,8 @@ How it finds the account:
 3. Otherwise, a new account, only for someone in `OIDC_ALLOWED_GROUP`.
 
 Someone signed in can link their account at the provider in Settings ▸ Account (**Link**). That's how an admin does it: sign in another way first, with an email code or a sign-in link.
+
+When the provider gives a picture (the `picture` claim), it's taken at each sign-in, unless the person uploaded their own. It's updated when it changes at the provider; removing your own picture brings the provider's back at the next sign-in. The server only downloads it from the provider's own address (the scheme, host and port of `OIDC_ISSUER`), up to 10 MB, as JPEG, PNG, WebP or GIF. Pocket ID gives one, from LDAP's `jpegPhoto` when it syncs users from LDAP. A picture the provider makes for people who have none (with their initials, say) is taken too; `OIDC_PICTURE=off` stops that.
 
 Linking by email trusts the provider's word that the email is the person's. Use a provider where people can't set their own email and have it called verified: with Authelia, emails come from its users file or LDAP; with Pocket ID, don't let people edit their own account, or check that changing an email there makes it unverified.
 

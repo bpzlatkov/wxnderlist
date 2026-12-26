@@ -41,6 +41,12 @@ defmodule Wx.FakeOIDC do
     code
   end
 
+  @doc "Serves `bytes` at `/pictures/<name>`, as Pocket ID serves people's pictures; its address."
+  def picture(idp, name, bytes) do
+    Agent.update(idp.codes, &Map.put(&1, {:picture, name}, bytes))
+    "#{idp.issuer}/pictures/#{name}"
+  end
+
   @doc "A JWK that isn't the provider's."
   def other_key, do: JOSE.JWK.generate_key({:rsa, 2048}) |> JOSE.JWK.merge(%{"kid" => "test-key"})
 
@@ -99,6 +105,13 @@ defmodule Wx.FakeOIDC do
       json(conn, info)
     else
       _ -> send_resp(conn, 401, "")
+    end
+  end
+
+  get "/pictures/:name" do
+    case Agent.get(idp(conn).codes, &Map.get(&1, {:picture, name})) do
+      nil -> send_resp(conn, 404, "")
+      bytes -> conn |> put_resp_content_type("image/png") |> send_resp(200, bytes)
     end
   end
 

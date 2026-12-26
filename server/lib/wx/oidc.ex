@@ -121,6 +121,7 @@ defmodule Wx.OIDC do
   defp signed_in(claims, c, opts) do
     with {:ok, user, new?, guessed?} <- account(claims, c) do
       admins(user, claims, c)
+      Wx.OIDC.Picture.later(user, claims, c)
       Wx.Security.signed_in(user, opts[:device], "oidc", new?)
       {:ok, %{user: user, token: Accounts.issue_token(user, opts[:device]), new_user: new?, new_account: guessed?}}
     end
@@ -131,14 +132,19 @@ defmodule Wx.OIDC do
   defp link_signed_in(id, %User{id: id, kind: "person"} = user, %{"iss" => iss, "sub" => sub} = claims, c) when is_binary(iss) and is_binary(sub) do
     with :ok <- allowed(claims, c) do
       case Repo.one(from u in User, where: u.oidc_issuer == ^iss and u.oidc_sub == ^sub and is_nil(u.deleted_at), select: u.id) do
-        nil -> with({:ok, _, _, _} <- link(user, iss, sub, :any), do: {:ok, :linked})
-        ^id -> {:ok, :linked}
+        nil -> with({:ok, _, _, _} <- link(user, iss, sub, :any), do: picture(user, claims, c))
+        ^id -> picture(user, claims, c)
         _other -> {:error, :identity_taken}
       end
     end
   end
 
   defp link_signed_in(_id, _signed_in, _claims, _c), do: {:error, :expired}
+
+  defp picture(user, claims, c) do
+    Wx.OIDC.Picture.later(user, claims, c)
+    {:ok, :linked}
+  end
 
   defp retrieve(code, opts) do
     c = config()
