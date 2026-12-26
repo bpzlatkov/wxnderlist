@@ -10,6 +10,8 @@ primary_region = "ams"
 
 [build]
   dockerfile = "Dockerfile"
+  # The image that starts as root: only root can raise the open-files limit here.
+  build-target = "system"
 
 [env]
   # The tip jar in the apps (docs/tip-jar.md).

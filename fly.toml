@@ -9,6 +9,8 @@ primary_region = "ams"
 
 [build]
   dockerfile = "Dockerfile"
+  # The image that starts as root: only root can raise the open-files limit here.
+  build-target = "system"
 
 [env]
   # deleted_at sweeping: permanently delete what was deleted 30 days ago (docs/deleted-at-sweeping.md).

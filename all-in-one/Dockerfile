@@ -1,7 +1,7 @@
 # Wxnderlist in one container: the server, its Postgres, and files in a folder, with everything
 # it keeps in /data (docs/self-hosting.md, "In one container"). Build the server's image first:
 #
-#   docker build -t wxnderlist . && docker build -t wxnderlist-all-in-one all-in-one
+#   docker build --target system -t wxnderlist . && docker build -t wxnderlist-all-in-one all-in-one
 ARG SERVER=wxnderlist
 FROM ${SERVER}
 # Numbers of our own for both users: they own what's in /data, and have to be the same in every version.

@@ -499,7 +499,7 @@ The server, its database and the files can run together in one container, with e
 Build it in a checkout of the repository (about 10 minutes the first time), then start it:
 
 ```bash
-docker build -t wxnderlist --build-arg GIT_SHA=$(git rev-parse --short HEAD) .
+docker build --target system -t wxnderlist --build-arg GIT_SHA=$(git rev-parse --short HEAD) .
 docker build -t wxnderlist-all-in-one all-in-one
 docker run -d --name wxnderlist --restart unless-stopped --stop-timeout 60 \
   -p 4000:4000 -v wxnderlist:/data -e WX_HOST=192.168.1.20 wxnderlist-all-in-one

@@ -2,7 +2,7 @@
 
 For servers with several machines, and for ours on Fly.io. If you run one server with `bin/self-host`, [self-hosting.md](self-hosting.md) is all you need.
 
-`fly.toml` (staging) and `fly.production.toml` are our own settings. To use Fly yourself, change the app names. The rest works anywhere the release runs.
+`fly.toml` (staging) and `fly.production.toml` are our own settings. To use Fly yourself, change the app names. Both build the Dockerfile's `system` target, because only root can raise the open-files limit on Fly. The rest works anywhere the release runs.
 
 ## Deploying
 
