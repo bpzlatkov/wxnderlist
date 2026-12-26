@@ -97,13 +97,22 @@ defmodule Wx.Storage.S3 do
 
   @impl true
   def download_url(key, filename) do
-    disposition = "attachment; filename=\"#{String.replace(filename, "\"", "")}\""
-
     url_config()
     |> ExAws.S3.presigned_url(:get, Wx.Storage.bucket(), key,
       expires_in: @expires_in,
-      query_params: [{"response-content-disposition", disposition}]
+      query_params: [{"response-content-disposition", disposition(filename)}]
     )
+  end
+
+  @doc """
+  The file's name for the browser (RFC 6266): plain ASCII for old browsers, with anything
+  else as `_`, and the whole name in UTF-8 as `filename*`. Never a control character, so
+  nothing in a name can add a header to storage's answer.
+  """
+  def disposition(filename) do
+    name = String.replace(filename, ~r/[\x00-\x1f\x7f]/u, "")
+    ascii = String.replace(name, ~r/[^\x20-\x7e]|["\\]/u, "_")
+    "attachment; filename=\"#{ascii}\"; filename*=UTF-8''#{URI.encode(name, &URI.char_unreserved?/1)}"
   end
 
   @impl true

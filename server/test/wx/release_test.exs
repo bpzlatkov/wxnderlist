@@ -48,4 +48,10 @@ defmodule Wx.ReleaseTest do
     {:ok, get} = Wx.Storage.S3.download_url("files/x", "x.txt")
     for url <- [put, get], do: assert(%URI{scheme: "https", host: "files.example.com", port: 443} = URI.parse(url))
   end
+
+  test "a file's name for the browser: ASCII, then the whole name in UTF-8, and never a control character" do
+    assert Wx.Storage.S3.disposition("plan.pdf") == ~s(attachment; filename="plan.pdf"; filename*=UTF-8''plan.pdf)
+    assert Wx.Storage.S3.disposition("Café план.pdf") == ~s(attachment; filename="Caf_ ____.pdf"; filename*=UTF-8''Caf%C3%A9%20%D0%BF%D0%BB%D0%B0%D0%BD.pdf)
+    assert Wx.Storage.S3.disposition(~s(a"b\\c\r\nX-Evil: 1.txt)) == ~s(attachment; filename="a_b_cX-Evil: 1.txt"; filename*=UTF-8''a%22b%5CcX-Evil%3A%201.txt)
+  end
 end
