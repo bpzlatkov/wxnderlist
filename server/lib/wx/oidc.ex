@@ -129,7 +129,7 @@ defmodule Wx.OIDC do
   # Linking from Settings: the browser is signed in as the person who asked, and their provider
   # account isn't another account's here.
   defp link_signed_in(id, %User{id: id, kind: "person"} = user, %{"iss" => iss, "sub" => sub} = claims, c) when is_binary(iss) and is_binary(sub) do
-    with :ok <- allowed(groups(claims, c), c) do
+    with :ok <- allowed(claims, c) do
       case Repo.one(from u in User, where: u.oidc_issuer == ^iss and u.oidc_sub == ^sub and is_nil(u.deleted_at), select: u.id) do
         nil -> with({:ok, _, _, _} <- link(user, iss, sub, :any), do: {:ok, :linked})
         ^id -> {:ok, :linked}
@@ -177,9 +177,7 @@ defmodule Wx.OIDC do
   # ── The account ─────────────────────────────────────────────────────────
 
   defp account(%{"iss" => iss, "sub" => sub} = claims, c) when is_binary(iss) and is_binary(sub) do
-    groups = groups(claims, c)
-
-    with :ok <- allowed(groups, c) do
+    with :ok <- allowed(claims, c) do
       case Repo.one(from u in User, where: u.oidc_issuer == ^iss and u.oidc_sub == ^sub and is_nil(u.deleted_at)) do
         %User{} = user -> {:ok, user, false, false}
         nil -> by_email(claims, iss, sub, c)
@@ -198,13 +196,30 @@ defmodule Wx.OIDC do
     end
   end
 
-  defp allowed(groups, c) do
+  # Someone refused for their groups is logged with why, for whoever runs the server: the
+  # groups the provider said, or, when it said none, the names of the claims it did send.
+  defp allowed(claims, c) do
+    groups = groups(claims, c)
+
     cond do
-      not is_binary(c[:allowed_group]) -> :ok
-      is_list(groups) and c.allowed_group in groups -> :ok
-      true -> {:error, :not_in_group}
+      not is_binary(c[:allowed_group]) ->
+        :ok
+
+      is_list(groups) and c.allowed_group in groups ->
+        :ok
+
+      is_list(groups) ->
+        Logger.warning("OIDC sign-in refused: #{inspect(c.groups_claim)} doesn't have OIDC_ALLOWED_GROUP #{inspect(c.allowed_group)}; it has #{names(groups)}")
+        {:error, :not_in_group}
+
+      true ->
+        Logger.warning("OIDC sign-in refused: no #{inspect(c.groups_claim)} claim in the ID token or userinfo (is the groups scope allowed?); the claims are #{names(Map.keys(claims))}")
+        {:error, :not_in_group}
     end
   end
+
+  defp names([]), do: "none"
+  defp names(names), do: names |> Enum.filter(&is_binary/1) |> Enum.take(30) |> Enum.map_join(", ", &inspect(String.slice(&1, 0, 60)))
 
   defp by_email(claims, iss, sub, c) do
     email = Wx.SignIn.normalize(if is_binary(claims["email"]), do: claims["email"], else: "")

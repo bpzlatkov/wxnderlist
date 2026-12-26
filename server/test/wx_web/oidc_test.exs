@@ -161,6 +161,19 @@ defmodule WxWeb.OIDCTest do
     idp |> sign_in_as(claims("ann-sub", ann.email)) |> refused("isn&#39;t allowed on this server")
   end
 
+  test "a refusal for the groups says why in the log: the groups said, or the claims there were", %{idp: idp} do
+    ann = user!("ann")
+    also(%{allowed_group: "wxnderlist"})
+
+    log = ExUnit.CaptureLog.capture_log(fn -> idp |> sign_in_as(claims("ann-sub", ann.email, %{"groups" => ["todo", "admins"]})) |> refused("isn&#39;t allowed") end)
+    assert log =~ ~s(OIDC sign-in refused: "groups" doesn't have OIDC_ALLOWED_GROUP "wxnderlist"; it has "todo", "admins")
+
+    log = ExUnit.CaptureLog.capture_log(fn -> idp |> sign_in_as(claims("ann-sub", ann.email)) |> refused("isn&#39;t allowed") end)
+    assert log =~ ~s(OIDC sign-in refused: no "groups" claim in the ID token or userinfo)
+    assert log =~ ~s("email")
+    refute log =~ ann.email
+  end
+
   test "groups and email from userinfo count, as Authelia gives them", %{idp: idp} do
     also(%{allowed_group: "wxnderlist"})
     self_host()
