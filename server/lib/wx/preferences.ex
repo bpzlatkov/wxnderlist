@@ -19,6 +19,7 @@ defmodule Wx.ListPreference do
     |> validate_required([:sort])
     |> validate_inclusion(:sort, Wx.ListSort.values())
     |> validate_inclusion(:group_by, Wx.Grouping.choices(nil))
+    |> validate_length(:manual_order, max: Wx.Limits.get(:tasks_per_list))
     |> unique_constraint([:user_id, :list_id], name: :list_preferences_live_user_list_index)
   end
 end

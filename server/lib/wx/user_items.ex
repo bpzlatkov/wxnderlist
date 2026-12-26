@@ -52,7 +52,11 @@ defmodule Wx.Setting do
     setting |> cast(attrs, [:value]) |> validate_required([:value]) |> validate_value()
   end
 
+  # Free-form values (a pattern ending in .*) are short too.
+  @value_bytes 4_000
+
   defp validate_value(changeset) do
+    changeset = validate_length(changeset, :value, max: @value_bytes, count: :bytes)
     key = get_field(changeset, :key)
     value = get_field(changeset, :value)
 

@@ -12,12 +12,13 @@ defmodule WxWeb.Endpoint do
   ]
 
   # peer_data and x_headers: the network a request came from, for rate limits (WxWeb.ClientIP).
+  # A message on a socket is at most what an HTTP request may be (Plug.Parsers: 8 MB).
   socket "/socket", WxWeb.UserSocket,
-    websocket: [timeout: 45_000, connect_info: [:peer_data, :x_headers]],
+    websocket: [timeout: 45_000, max_frame_size: 8_000_000, connect_info: [:peer_data, :x_headers]],
     longpoll: false
 
   socket "/live", Phoenix.LiveView.Socket,
-    websocket: [connect_info: [:peer_data, :x_headers, session: @session_options]],
+    websocket: [max_frame_size: 8_000_000, connect_info: [:peer_data, :x_headers, session: @session_options]],
     longpoll: [connect_info: [:peer_data, :x_headers, session: @session_options]]
 
   # GET /_health answers "OK" when the database does (for Fly's health check): first, so it skips

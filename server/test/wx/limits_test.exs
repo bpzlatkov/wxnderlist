@@ -106,6 +106,31 @@ defmodule Wx.LimitsTest do
     assert {:error, 422, _} = Router.call("POST", "notes", %{"id" => id(), "task_id" => c.task.id, "body" => Base.encode64("too long")}, c.ann)
   end
 
+  test "text that comes with a document, a file's name and type, settings and a list's order have limits too", c do
+    limit(%{document_bytes: 20, title_length: 5, tasks_per_list: 2})
+    long = String.duplicate("a", 21)
+    note = %{"id" => id(), "task_id" => c.task.id, "body" => Base.encode64("ok")}
+    assert {:error, 422, _} = Router.call("POST", "notes", Map.put(note, "plain_text", long), c.ann)
+    assert {:error, 422, _} = Router.call("POST", "notes", Map.put(note, "checklist", [%{"text" => long}]), c.ann)
+    assert {:ok, _} = Router.call("POST", "notes", Map.put(note, "plain_text", "short"), c.ann)
+
+    # The body is bigger than 20 bytes: only the text is checked here.
+    limit(%{document_bytes: 2_000_000, title_length: 5, tasks_per_list: 2})
+    long = String.duplicate("a", 2_000_001)
+    page = %{"id" => id(), "task_id" => c.task.id, "body" => Base.encode64(Wx.Automerge.page_new([])), "plain_text" => long}
+    assert {:error, 422, _} = Router.call("POST", "pages", page, c.ann)
+    assert {:ok, _} = Router.call("POST", "pages", %{page | "plain_text" => "short"}, c.ann)
+
+    assert {:error, {:invalid, _}} = Files.create(c.ann, %{params(c, 1) | "name" => String.duplicate("a", 1001)})
+    assert {:error, {:invalid, _}} = Files.create(c.ann, %{params(c, 1) | "content_type" => String.duplicate("a", 256)})
+
+    assert {:error, 422, _} = Router.call("POST", "settings", %{"id" => id(), "key" => "activity_read_at", "value" => "2026-12-17T" <> String.duplicate("0", 4_000)}, c.ann)
+
+    order = %{"id" => id(), "list_id" => c.task.list_id, "sort" => "manual", "manual_order" => [id(), id(), id()]}
+    assert {:error, 422, _} = Router.call("POST", "list_preferences", order, c.ann)
+    assert {:ok, _} = Router.call("POST", "list_preferences", %{order | "manual_order" => [id(), id()]}, c.ann)
+  end
+
   test "agents, each with one connector URL at a time", c do
     limit(%{agents_per_person: 1, mcp_urls_per_person: 1})
     assert {:ok, %{agent: agent}} = Wx.Agents.create(c.ann, "Claude")
