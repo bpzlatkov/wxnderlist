@@ -6,7 +6,7 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 
 | What | At most |
 |---|---|
-| To-dos in a list (done ones count) | 10,000 |
+| To-dos in a list (done ones count; completing a repeating one needs room for the next) | 10,000 |
 | Lists a person has | 1,000 |
 | Lists in a shared folder | 500 |
 | Folders a person has | 200 |

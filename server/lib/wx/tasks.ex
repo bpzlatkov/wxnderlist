@@ -66,6 +66,8 @@ defmodule Wx.Tasks do
              :ok <- authorize_in(access, user, new_list_id),
              :ok <- Params.check_revision(task, base),
              :ok <- if(moving?, do: Wx.Limits.task(new_list_id), else: :ok),
+             # Completing a repeating to-do makes the next one: there has to be room for it.
+             :ok <- if(carries? and not task.completed and is_nil(task.next_occurrence_id), do: Wx.Limits.task(new_list_id), else: :ok),
              new_list = Enum.find(lists, &(&1.id == new_list_id)),
              fields = Enum.map(Task.editable_fields(), &to_string/1),
              {:ok, changeset} <- task_changeset(task, new_list, Map.take(params, fields), user, access, new_list_id),

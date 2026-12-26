@@ -53,6 +53,21 @@ defmodule Wx.LimitsTest do
     assert {:ok, _} = Router.call("POST", "tasks", %{"id" => id(), "list_id" => list.id, "title" => "Two"}, c.ann)
   end
 
+  test "completing a repeating to-do needs room in its list for the next one", c do
+    list = list!(c.ann, "Small")
+    limit(%{tasks_per_list: 1})
+    {:ok, %{object: t}} = Router.call("POST", "tasks", %{"id" => id(), "list_id" => list.id, "title" => "Water plants", "recurrence_type" => "week", "recurrence_interval" => 1}, c.ann)
+    full(Router.call("PUT", "tasks/#{t.id}", %{"revision" => t.revision, "completed" => true}, c.ann))
+    assert 1 == Repo.aggregate(where(Wx.Task, list_id: ^list.id), :count)
+
+    limit(%{tasks_per_list: 2})
+    assert {:ok, %{object: done}} = Router.call("PUT", "tasks/#{t.id}", %{"revision" => t.revision, "completed" => true}, c.ann)
+    assert 2 == Repo.aggregate(where(Wx.Task, list_id: ^list.id), :count)
+    # Ticking it off again, and on again, makes no other one: it already has its next.
+    {:ok, %{object: undone}} = Router.call("PUT", "tasks/#{t.id}", %{"revision" => done.revision, "completed" => false}, c.ann)
+    assert {:ok, _} = Router.call("PUT", "tasks/#{t.id}", %{"revision" => undone.revision, "completed" => true}, c.ann)
+  end
+
   test "lists and folders a person has", c do
     limit(%{lists_per_person: 2, folders_per_person: 1})
     # The Inbox and Trip.
