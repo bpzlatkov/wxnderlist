@@ -196,6 +196,23 @@ defmodule Wx.SignInLinkTest do
       assert SignIn.link_live?(good)
     end
 
+    test "the web's link page and its button count toward the same limit" do
+      rates = Application.get_env(:wxnderlist, :rates)
+      on_exit(fn -> Application.put_env(:wxnderlist, :rates, rates) end)
+      Application.put_env(:wxnderlist, :rates, Map.put(rates, :sign_in_link, %{network: %{seconds: 3600, max: 2}}))
+      from = fn conn -> %{conn | remote_ip: {198, 51, 100, 78}} end
+      good = "ann@example.com" |> link!() |> token()
+      assert build_conn() |> from.() |> get("/sign_in/guess") |> html_response(200) =~ "expired"
+      assert build_conn() |> from.() |> get("/sign_in/" <> good) |> html_response(200) =~ "Sign in to"
+
+      for {method, path} <- [{:get, "/sign_in/" <> good}, {:post, "/sign_in/" <> good}] do
+        conn = build_conn() |> from.() |> Phoenix.ConnTest.dispatch(@endpoint, method, path, %{})
+        assert html_response(conn, 200) =~ "Too many sign-in links"
+      end
+
+      assert SignIn.link_live?(good)
+    end
+
     test "no token reaches the log" do
       url = link!("ann@example.com")
       ticket = url |> page(@mac) |> html_response(200) |> ticket()

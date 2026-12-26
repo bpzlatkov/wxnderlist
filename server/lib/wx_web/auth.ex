@@ -174,7 +174,13 @@ defmodule WxWeb.SessionController do
   Where the app runs, the first button opens it and signs in there (`Wx.SignIn.app_link/1`).
   """
   def link(conn, %{"token" => link} = params) do
-    case Wx.SignIn.peek(link) do
+    with :ok <- Wx.Rates.check(:sign_in_link, network: WxWeb.ClientIP.from_conn(conn)) do
+      Wx.SignIn.peek(link)
+    end
+    |> case do
+      {:error, {:rate_limited, action, wait}} ->
+        render_form(conn, %{step: :email, error: Wx.Rates.message(action, wait)})
+
       {:ok, email} ->
         app = if open_in_app?(conn), do: Wx.SignIn.app_link(link)
 
@@ -214,7 +220,11 @@ defmodule WxWeb.SessionController do
   defp who(email), do: if(String.ends_with?(email, ".invalid"), do: "the account it was made in", else: email)
 
   def use_link(conn, %{"token" => link} = params) do
-    case Wx.SignIn.finish_link(link, device: WxWeb.Browser.name(conn)) do
+    with :ok <- Wx.Rates.check(:sign_in_link, network: WxWeb.ClientIP.from_conn(conn)) do
+      Wx.SignIn.finish_link(link, device: WxWeb.Browser.name(conn))
+    end
+    |> case do
+      {:error, {:rate_limited, action, wait}} -> render_form(conn, %{step: :email, error: Wx.Rates.message(action, wait)})
       {:ok, %{token: token, new_account: new?, new_user: new_user?}} -> WxWeb.Auth.sign_in(conn, token, params["return_to"], new_account: new?, new_user: new_user?)
       {:error, :closed} -> render_form(conn, %{step: :email, error: Wx.SelfHosted.ask()})
       {:error, _} -> render_form(conn, %{step: :email, error: "That link has expired or was already used."})
