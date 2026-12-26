@@ -52,6 +52,9 @@ defmodule Wx.User do
     # Apple's refresh token (encrypted) and the client it was given to: revoked with the account (Wx.AppleTokens).
     field :apple_refresh_token, :string, redact: true
     field :apple_client_id, :string
+    # The account at the server's identity provider that signs in to this one (Wx.OIDC).
+    field :oidc_issuer, :string
+    field :oidc_sub, :string
     # Manages people on a self-hosted server (Wx.People). Not synced.
     field :server_admin, :boolean, default: false
     synced_fields()

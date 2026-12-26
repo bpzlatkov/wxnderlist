@@ -169,7 +169,7 @@ The apps are in English.
 
 | Feature | Where | Notes |
 |---|---|---|
-| Sign in | Mac · iPhone · web · `wx` | Email codes and links, or Sign in with Apple. No passwords. The sign-in screens show only what the chosen server has. On our own server they link to the Terms and the Privacy Policy, which are also in Settings ▸ Support (iPhone), the Help menu (Mac) and Settings ▸ Account (web). |
+| Sign in | Mac · iPhone · web · `wx` | Email codes and links, or Sign in with Apple. On the web, also a server's own identity provider (OpenID Connect: Authelia, Pocket ID; the apps then sign in with Add a Device). No passwords. The sign-in screens show only what the chosen server has. On our own server they link to the Terms and the Privacy Policy, which are also in Settings ▸ Support (iPhone), the Help menu (Mac) and Settings ▸ Account (web). |
 | Sign-in links | Mac · iPhone · web · `wx` | The link's page signs in in the app or in the browser. The app asks first, with the server and the email. If it's signed in to another account, it sends that account's changes before it switches. |
 | Add a device | Mac · iPhone · web | Settings ▸ Account: a QR code and a link that sign in on another device, and a code for one without a camera. They can be used once and expire after 15 minutes. |
 | Without an account | Mac · iPhone | Try it first, add an email later, when the server allows it ([guests.md](guests.md)). |

@@ -77,6 +77,8 @@ defmodule Wx.MixProject do
       {:rustler, "~> 0.36"},
       # The QR code in Settings ▸ Account ▸ Add a Device (MIT, no dependencies of its own).
       {:eqrcode, "~> 0.2"},
+      # Signing in with your own identity provider (Wx.OIDC): OpenID Connect, certified by the OpenID Foundation.
+      {:oidcc, "~> 3.9"},
       {:mint_web_socket, "~> 1.0", only: :test}
     ]
   end

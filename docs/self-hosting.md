@@ -98,6 +98,8 @@ Without a link, choose **Use another server…** on the sign-in screen and type 
 
 For `wx`: `wx login --link "<sign-in link>"`.
 
+With [your identity provider](#signing-in-with-your-identity-provider), sign in on the web, then choose Settings ▸ Account ▸ **Add a Device** and scan its QR code, or open its link, on the device.
+
 ## Reaching it over HTTPS
 
 You may not need it. Plain `http` works for the web, the Mac and the iPhone:
@@ -375,6 +377,7 @@ Put any of these in `.env`, then run `bin/self-host setup --yes`.
 | Importing from Microsoft To Do | `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`: an app you register with Microsoft (Entra ▸ App registrations), for any organization and personal accounts, with the delegated permission `Tasks.Read` and the web redirect address `https://wx.example.com/import/microsoft/callback` (your server's own) | the option isn't shown |
 | Other rate limits | `RATE_LIMITS` ([limits.md](limits.md#rate-limits)) | the defaults |
 | More names | `WX_OTHER_HOSTS`: other names clients use, comma-separated | sockets from other names are refused |
+| Your identity provider | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` ([Signing in with your identity provider](#signing-in-with-your-identity-provider)) | email codes and sign-in links |
 
 To test email and push notifications:
 
@@ -404,6 +407,70 @@ SMTP_PASSWORD=...
 | `SMTP_TLS` | `starttls` (the default), `tls` (encrypted from the start; the default on port 465) or `none`. With `none`, everything is sent unencrypted, the password too: use it only for a mail server on the same machine or your own network. |
 
 The mail server's certificate must be valid for the name in `SMTP_HOST`. If it isn't, no email is sent.
+
+### Signing in with your identity provider
+
+The web can sign people in with your own OpenID Connect provider, such as Authelia or Pocket ID. There's one provider per server.
+
+The apps don't sign in with it themselves. Sign in on the web, then choose Settings ▸ Account ▸ **Add a Device**. Its QR code or link signs the app in.
+
+In your provider, add a client for Wxnderlist:
+
+- Its redirect URI is `https://<your server>/auth/oidc/callback`: the address in `WX_HOST`, with `WX_SCHEME` and `WX_PORT`.
+- It's a confidential client, with a secret. It sends the secret with `client_secret_basic` or `client_secret_post`.
+- Its scopes are `openid`, `email`, `profile` and `groups`.
+- The server uses PKCE (S256).
+
+Then put this in `.env`:
+
+```
+OIDC_ISSUER=https://id.example.com
+OIDC_CLIENT_ID=wxnderlist
+OIDC_CLIENT_SECRET=...
+OIDC_NAME=Pocket ID
+```
+
+| Setting | What it is |
+|---|---|
+| `OIDC_ISSUER` | The provider's address, exactly as its `/.well-known/openid-configuration` says `issuer`, with the `/` at the end if it has one there. |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | The client you added. |
+| `OIDC_NAME` | What the button says: "Sign in with …". `Single sign-on` unless you set it. |
+| `OIDC_ALLOWED_GROUP` | Only people in this group can sign in this way, and someone in it who has no account here gets one. Without it, nobody gets a new account this way: an admin adds people ([People](#people)). |
+| `OIDC_ADMIN_GROUP` | People in this group are made admins when they sign in, and people not in it are made members. The last admin always stays one. |
+| `OIDC_ONLY` | `on`: no sign-in codes by email, and the web shows only the provider's button. Sign-in links (Add a Device, and the ones an admin makes) still work, and so do codes from another device. |
+| `OIDC_GROUPS_CLAIM` | The claim with the groups. `groups` unless you set it. |
+| `OIDC_SCOPES` | `openid email profile groups` unless you set it. |
+| `OIDC_TRUST_EMAIL` | `on`: take the provider's email even when it doesn't say it's verified. Only when people can't change their own email there. |
+
+How it finds the account:
+
+1. The account that this provider account signed in to before.
+2. Otherwise, the account with the provider's email, when the provider says the email is verified. They're linked from then on. The account's security log and its main email say so.
+3. Otherwise, a new account, only for someone in `OIDC_ALLOWED_GROUP`.
+
+The provider has to share the email and the groups, in the ID token or from its userinfo endpoint. Both work.
+
+**Authelia** (`configuration.yml`, under `identity_providers.oidc.clients`):
+
+```yaml
+- client_id: 'wxnderlist'
+  client_name: 'Wxnderlist'
+  client_secret: '$pbkdf2-sha512$310000$...'  # authelia crypto hash generate pbkdf2
+  public: false
+  authorization_policy: 'two_factor'
+  require_pkce: true
+  pkce_challenge_method: 'S256'
+  redirect_uris:
+    - 'https://lists.example.com/auth/oidc/callback'
+  scopes: ['openid', 'email', 'profile', 'groups']
+  response_types: ['code']
+  grant_types: ['authorization_code']
+  token_endpoint_auth_method: 'client_secret_basic'
+```
+
+`OIDC_ISSUER` is Authelia's own address, like `https://auth.example.com`.
+
+**Pocket ID**: in Administration ▸ OIDC Clients, add a client with the callback URL above. Copy its client ID and secret. To let only some people in, choose its allowed user groups there, or use `OIDC_ALLOWED_GROUP`. `OIDC_ISSUER` is Pocket ID's address, like `https://id.example.com`. If signing in says the email isn't verified, verify it in Pocket ID.
 
 ## On a Synology
 

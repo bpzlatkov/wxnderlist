@@ -65,12 +65,13 @@ defmodule Wx.Security do
 
     case kind do
       # A browser's name has its own "on": "Safari on iPhone".
-      "signed_in" -> "Signed in #{if WxWeb.Browser.name?(device), do: "with", else: "on"} #{device}" <> if(d["method"] in [nil, "email"], do: "", else: ", with #{String.capitalize(d["method"])}")
+      "signed_in" -> "Signed in #{if WxWeb.Browser.name?(device), do: "with", else: "on"} #{device}" <> if(d["method"] in [nil, "email"], do: "", else: ", with #{method_name(d["method"])}")
       "account_kept" -> "Added an email to this account"
       "email_added" -> "Added #{d["email"]} to this account"
       "email_removed" -> "Removed #{d["email"]} from this account"
       "apple_linked" -> "Linked an Apple ID"
       "apple_unlinked" -> "Unlinked the Apple ID"
+      "oidc_linked" -> "Linked your #{d["name"]} account: it signs in here"
       "signed_out" -> "Signed out #{if WxWeb.Browser.name?(device), do: "in", else: "on"} #{device}"
       "device_revoked" -> "Signed out #{device} from another device"
       "mcp_url_created" -> "Made a connector URL for “#{d["name"]}”"
@@ -105,6 +106,10 @@ defmodule Wx.Security do
       other -> String.replace(other, "_", " ")
     end
   end
+
+  @doc "How a sign-in was made, in words: Apple, or the server's identity provider (Wx.OIDC)."
+  def method_name("oidc"), do: Wx.OIDC.name()
+  def method_name(method), do: String.capitalize(method)
 
   defp who(%{"name" => name, "email" => email}) when is_binary(email), do: "#{name} (#{email})"
   defp who(d), do: d["name"]

@@ -227,6 +227,17 @@ defmodule WxWeb.SelfHostedDoorsTest do
       assert people() == count
     end
 
+    # The whole way there and back is in WxWeb.OIDCTest; this is the door itself.
+    test "the identity provider (Wx.OIDC) makes an account only when it's on and has an allowed group", %{count: count} do
+      new = %{"email" => "stranger@example.com", "name" => "S"}
+      assert {:error, :closed} = Wx.Accounts.create_user(new, by: :oidc)
+      setting(:oidc, %{issuer: "https://id.example.com", client_id: "c", client_secret: "s", name: "ID", scopes: ["openid"], groups_claim: "groups", allowed_group: nil})
+      assert {:error, :closed} = Wx.Accounts.create_user(new, by: :oidc)
+      assert people() == count
+      setting(:oidc, %{issuer: "https://id.example.com", client_id: "c", client_secret: "s", name: "ID", scopes: ["openid"], groups_claim: "groups", allowed_group: "wxnderlist"})
+      assert {:ok, _} = Wx.Accounts.create_user(new, by: :oidc)
+    end
+
     test "adding an email to your account needs you signed in, and makes no account", %{ann: ann, count: count} do
       {:ok, %{sent: true}} = Wx.UserEmails.start(ann, "ann@work.example")
       assert_receive {:email, %{to: [{_, "ann@work.example"}], text_body: text}}, 2_000

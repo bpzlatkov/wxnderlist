@@ -4,7 +4,7 @@ How people's data is protected. The connection to the server is encrypted when i
 
 ## Signing in
 
-- There are no passwords: people sign in with email codes, sign-in links or Apple.
+- There are no passwords: people sign in with email codes, sign-in links, Apple, or the server's own identity provider.
 - On a self-hosted server (`SELF_HOSTED=on`, set by `compose.yaml`) only an admin makes accounts, and there's no Sign in with Apple and no guests. See [People on a self-hosted server](#people-on-a-self-hosted-server).
 - Email codes come from a cryptographic random source. After 20 wrong codes for an address in a day, no code works for it until the day has passed. Its sign-in emails then have only the link, which can't be guessed, so nobody can lock someone else out. An address can be asked for five emails an hour; after that it still gets a new one whenever the last one has stopped working.
 - Links in emails (sign in, add an email) and invite links do nothing when opened: the page has a button, which sends that page's forgery token. So a mail scanner that opens links changes nothing, and another site can't sign a browser in or join someone to a list. Adding an email also needs you signed in as the account that asked.
@@ -13,6 +13,7 @@ How people's data is protected. The connection to the server is encrypted when i
 - Another app on the device could register the same kind of link (`wxnderlist://`) and get the ticket. It would have to use it before you do, within the five minutes, and you'd get the email about a new device.
 - Settings ▸ Account ▸ Add a Device shows a QR code and a link, with a code that does the same. They can be used once and expire after 15 minutes; using one ends them all. The QR code is made on the server or in the app, never by another service.
 - Asking whose a link is (only its email is said) and signing in with it are [rate limited](limits.md#rate-limits) by network. Links, tickets and codes aren't written to the log.
+- With an identity provider (OpenID Connect; [self-hosting.md](self-hosting.md#signing-in-with-your-identity-provider)), the browser goes there with a random state, a nonce and a PKCE challenge kept in its session. The ID token's signature, issuer, audience, expiry and nonce are checked (`oidcc`). An account is found by the provider's account, or linked by an email the provider says is verified; it's in the security log and emailed. New accounts are made only for `OIDC_ALLOWED_GROUP`, and with it, signing in needs that group every time. `OIDC_ONLY=on` turns off sign-in codes by email.
 - Device tokens expire after 90 days unused. Settings lists your devices and revokes any of them.
 - Signing in again in the Mac or iPhone app replaces its last sign-in there, which stops working. The app recognises itself by a random id it made, not by anything about the hardware: the iPhone app keeps it in the Keychain (it outlasts deleting the app), the Mac app in its own folder. The id signs nobody in, and only replaces sign-ins of the account being signed in to. A sign-in without one (a browser, an older app, `wx`) stays until it's signed out or expires.
 - The session cookie is `Secure`, and HSTS is sent, when the server's address is https (`PHX_SCHEME`).

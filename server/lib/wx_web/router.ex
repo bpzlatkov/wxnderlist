@@ -118,6 +118,13 @@ defmodule WxWeb.Router do
     get "/finish", AppleWebController, :finish
   end
 
+  # Signing in with the server's own identity provider (Wx.OIDC): there and back, in the browser's session.
+  scope "/auth/oidc", WxWeb do
+    pipe_through :browser
+    get "/", OIDCController, :start
+    get "/callback", OIDCController, :callback
+  end
+
   # Apple posts the result here from its own page: no session or forgery check.
   # The signed state carries what's needed.
   scope "/auth/apple", WxWeb do

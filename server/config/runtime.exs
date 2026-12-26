@@ -23,6 +23,32 @@ if audiences = System.get_env("APPLE_AUDIENCES") do
   config :wxnderlist, :apple_audiences, audiences |> String.split(",", trim: true) |> Enum.map(&String.trim/1)
 end
 
+# Signing in with your own identity provider (OpenID Connect: Authelia, Pocket ID…; Wx.OIDC,
+# docs/self-hosting.md). Off unless OIDC_ISSUER is set; then the client's id and secret are needed.
+if config_env() != :test do
+  oidc = fn name -> with value when is_binary(value) <- System.get_env(name), value = String.trim(value), true <- value != "", do: value, else: (_ -> nil) end
+
+  case oidc.("OIDC_ISSUER") do
+    nil ->
+      if oidc.("OIDC_ONLY") == "on", do: raise("OIDC_ONLY=on needs OIDC_ISSUER: without it nobody could sign in on the web.")
+
+    issuer ->
+      config :wxnderlist, :oidc, %{
+        # As it was typed: a "/" at the end counts, since the provider's configuration has to say the same.
+        issuer: issuer,
+        client_id: oidc.("OIDC_CLIENT_ID") || raise("OIDC_ISSUER is set: OIDC_CLIENT_ID is needed too."),
+        client_secret: oidc.("OIDC_CLIENT_SECRET") || raise("OIDC_ISSUER is set: OIDC_CLIENT_SECRET is needed too."),
+        name: oidc.("OIDC_NAME") || "Single sign-on",
+        scopes: (oidc.("OIDC_SCOPES") || "openid email profile groups") |> String.split([" ", ","], trim: true),
+        groups_claim: oidc.("OIDC_GROUPS_CLAIM") || "groups",
+        allowed_group: oidc.("OIDC_ALLOWED_GROUP"),
+        admin_group: oidc.("OIDC_ADMIN_GROUP"),
+        trust_email: oidc.("OIDC_TRUST_EMAIL") == "on",
+        only: oidc.("OIDC_ONLY") == "on"
+      }
+  end
+end
+
 # Apple's web sign-in, for the web app and the Mac download: the Services ID
 # from the Apple developer site. Unset: no web sign-in.
 if services_id = System.get_env("APPLE_SERVICES_ID") do

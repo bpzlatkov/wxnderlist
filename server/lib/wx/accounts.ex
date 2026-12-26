@@ -13,16 +13,20 @@ defmodule Wx.Accounts do
 
   @doc """
   Creates a user with their root, Inbox, and owner membership of the Inbox. Every account is
-  made here. On a self-hosted server only `by: :admin` (`Wx.People.add/4`) and `by: :agent`
+  made here. On a self-hosted server only `by: :admin` (`Wx.People.add/4`), `by: :oidc` (someone
+  the identity provider lets in, when it makes accounts: `Wx.OIDC.makes_accounts?/0`) and `by: :agent`
   (someone's agent) are let in; anything else is `{:error, :closed}`.
   """
   def create_user(attrs, opts \\ []) do
-    with :ok <- if(Wx.SelfHosted.on?() and opts[:by] not in [:admin, :agent], do: {:error, :closed}, else: :ok),
+    with :ok <- if(Wx.SelfHosted.on?() and not let_in?(opts[:by]), do: {:error, :closed}, else: :ok),
          {:ok, user} = ok <- insert_user(attrs) do
       :telemetry.execute([:wx, :accounts, :created], %{count: 1}, %{kind: account_kind(user)})
       ok
     end
   end
+
+  # Someone signing in with the server's identity provider, only while it makes accounts (Wx.OIDC).
+  defp let_in?(by), do: by in [:admin, :agent] or (by == :oidc and Wx.OIDC.makes_accounts?())
 
   @doc """
   What an account is, for metrics: `"agent"`, `"guest"` (Wx.Guests) or `"person"`. Agents are made
@@ -229,7 +233,7 @@ defmodule Wx.Accounts do
             # The name stays, so shared lists' history still says who did what; the
             # email, picture and Apple sign-in go (signing in with Apple again starts fresh).
             Repo.update_all(where(User, id: ^user.id),
-              set: [deleted_at: now, email: "deleted-#{user.id}@deleted.invalid", avatar_key: nil, apple_sub: nil]
+              set: [deleted_at: now, email: "deleted-#{user.id}@deleted.invalid", avatar_key: nil, apple_sub: nil, oidc_issuer: nil, oidc_sub: nil]
             )
             hashes = Repo.all(from t in Wx.ApiToken, where: t.user_id == ^user.id, select: t.token_hash)
             Repo.delete_all(where(Wx.ApiToken, user_id: ^user.id))

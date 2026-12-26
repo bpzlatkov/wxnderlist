@@ -32,6 +32,10 @@ defmodule Wx.Application do
       {Task.Supervisor, name: Wx.RequestSupervisor},
       # Imports from Microsoft To Do under way, one a person (Wx.Import.MicrosoftRun).
       {DynamicSupervisor, name: Wx.Import.Runs, strategy: :one_for_one},
+    ] ++
+      # The identity provider's configuration and keys, when it signs people in (Wx.OIDC).
+      Wx.OIDC.children() ++
+      [
       # Backups left half made by a server that stopped (Wx.Backup.sweep_temp/1).
       {Task, &Wx.Backup.sweep_temp/0},
       # Who has a socket open right now, on any machine of the cluster (for "email only when offline").

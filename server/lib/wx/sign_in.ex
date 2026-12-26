@@ -143,8 +143,11 @@ defmodule Wx.SignIn do
     end
   end
 
-  @doc "Whether asking for a code gets one: the server sends email (or shows the code)."
-  def email_codes?, do: Wx.Mailer.on?() or show_codes?()
+  @doc """
+  Whether asking for a code gets one: the server sends email (or shows the code), and
+  doesn't sign in only with its identity provider (`OIDC_ONLY`, Wx.OIDC).
+  """
+  def email_codes?, do: (Wx.Mailer.on?() or show_codes?()) and not Wx.OIDC.only?()
 
   def show_codes?, do: Application.get_env(:wxnderlist, :dev_auth, false)
 
@@ -474,6 +477,7 @@ defmodule Wx.Emails do
         :email_removed -> "#{detail[:email]} was removed from your Wxnderlist account."
         :apple_linked -> "An Apple ID was linked to your Wxnderlist account. It can sign in to it."
         :apple_unlinked -> "The Apple ID was unlinked from your Wxnderlist account."
+        :oidc_linked -> "Your Wxnderlist account can now sign in with your #{detail[:name]} account."
       end
 
     new()
@@ -491,7 +495,7 @@ defmodule Wx.Emails do
     |> to_user(user)
     |> subject("New sign-in to Wxnderlist")
     |> text_body("""
-    Someone signed in to your Wxnderlist account on #{device || "a new device"}#{if method == "email", do: "", else: " with #{String.capitalize(method)}"}.
+    Someone signed in to your Wxnderlist account on #{device || "a new device"}#{if method == "email", do: "", else: " with #{Wx.Security.method_name(method)}"}.
 
     If that was you, there's nothing to do. If not, sign that device out in Settings ▸ Account (#{url("/app/settings/account")}).
     """)
