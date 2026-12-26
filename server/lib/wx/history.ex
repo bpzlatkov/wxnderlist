@@ -387,7 +387,7 @@ defmodule Wx.History do
       results =
         for {id, entity} <- Enum.sort_by(entities, fn {id, _} -> made_before?(id, at) end), entity in ["task", "list", "note"] do
           case Repo.one(from e in Entry, where: e.entity_id == ^id and e.created_at <= ^at, order_by: [desc: e.id], limit: 1) do
-            nil -> if entity == "task", do: delete_task(user, id), else: :ok
+            nil -> if entity == "task", do: delete_task(user, id, list_id), else: :ok
             %Entry{data: data} -> apply_snapshot(user, entity, id, data)
           end
         end
@@ -400,9 +400,10 @@ defmodule Wx.History do
 
   defp made_before?(id, at), do: Repo.exists?(from e in Entry, where: e.entity_id == ^id and e.created_at <= ^at)
 
-  defp delete_task(user, id) do
+  # Made since the moment: deleted if it's still here. One moved to another list since is left there.
+  defp delete_task(user, id, list_id) do
     case Repo.get(Task, id) do
-      %Task{deleted_at: nil} = t -> result(Router.call("DELETE", "tasks/#{id}", %{"revision" => t.revision}, user))
+      %Task{deleted_at: nil, list_id: ^list_id} = t -> result(Router.call("DELETE", "tasks/#{id}", %{"revision" => t.revision}, user))
       _ -> :ok
     end
   end

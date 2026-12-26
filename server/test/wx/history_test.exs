@@ -131,6 +131,21 @@ defmodule Wx.HistoryTest do
     assert Repo.get!(Wx.Task, bread.id).deleted_at
   end
 
+  test "restoring a list leaves alone a to-do made since that moved to another list" do
+    ann = user!("ann")
+    list = list!(ann, "Groceries")
+    other = list!(ann, "Hardware")
+    task!(ann, list, "milk")
+    moment = DateTime.utc_now()
+    Process.sleep(5)
+    nails = task!(ann, list, "nails")
+    put(ann, nails, %{"list_id" => other.id})
+
+    assert {:ok, %{restored: true}} = Router.call("POST", "lists/#{list.id}/restore", %{"at" => DateTime.to_iso8601(moment)}, ann)
+    n = Repo.get!(Wx.Task, nails.id)
+    assert n.list_id == other.id and is_nil(n.deleted_at)
+  end
+
   test "only people who can see the list see its history or restore from it" do
     ann = user!("ann")
     eve = user!("eve")
