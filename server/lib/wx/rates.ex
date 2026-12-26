@@ -226,6 +226,7 @@ defmodule Wx.Rates do
   def message(:invite_link, wait), do: "Too many invite links at once. Try again #{wait(wait)}."
   def message(:invite_link_join, wait), do: "Too many invite links opened at once. Try again #{wait(wait)}."
   def message(:report, wait), do: "Too many reports at once. Try again #{wait(wait)}."
+  def message(:backup, wait), do: "Too many backups made or restored at once. Try again #{wait(wait)}."
   def message(:diagnostic, wait), do: "Too many diagnostic reports at once. Try again #{wait(wait)}."
   def message(:comment, wait), do: "Too many comments at once. Try again #{wait(wait)}."
   def message(:task, wait), do: "Too many new to-dos at once. Try again #{wait(wait)}."

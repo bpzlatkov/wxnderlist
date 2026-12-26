@@ -43,6 +43,44 @@ defmodule Wx.Backup do
   @max_export 2_000_000_000
 
   @doc """
+  Runs `fun` (making, sending or restoring a backup) unless this person has one going
+  already, on any machine of the cluster, or has had too many lately (`backup` in
+  fixtures/rates.json). Each one needs up to twice a backup's size on disk. Otherwise
+  `{:error, status, body}`.
+  """
+  def one_at_a_time(%User{id: id}, fun) do
+    lock = {{__MODULE__, id}, self()}
+    nodes = [node() | Node.list()]
+
+    with :ok <- Wx.Rates.check(:backup, person: id) |> rate_error(),
+         true <- :global.set_lock(lock, nodes, 0) || {:error, 409, %{error: "busy", message: "A backup of yours is being made or restored already. Try again when it's done."}} do
+      try do
+        fun.()
+      after
+        :global.del_lock(lock, nodes)
+      end
+    end
+  end
+
+  defp rate_error({:error, {:rate_limited, action, wait}}), do: {:error, 429, Wx.Rates.reply(action, wait)}
+  defp rate_error(:ok), do: :ok
+
+  @doc """
+  Deletes backups and restores left in the temporary folder by a server that stopped while
+  making one (only those older than `hours`: another server on this machine may be busy).
+  """
+  def sweep_temp(hours \\ 6) do
+    old = System.os_time(:second) - hours * 3600
+
+    for prefix <- ~w(wx-backup- wx-restore- wx-upload-), path <- Path.wildcard(Path.join(System.tmp_dir!(), prefix <> "*")),
+        match?({:ok, %{mtime: t}} when t < old, File.stat(path, time: :posix)) do
+      File.rm_rf(path)
+    end
+
+    :ok
+  end
+
+  @doc """
   The backup for this user, as the path of a zip in the temporary folder (the
   caller sends it and deletes it) and the names of files whose bytes storage
   no longer has (they're in account.json's `missing_files` too), or an error
@@ -194,6 +232,8 @@ defmodule Wx.Backup do
   # holds (it can say anything), before unpacking it.
   @max_unzipped 3_000_000_000
   @max_entries 200_000
+  # account.json is read whole and decoded in memory: far more than a full account's.
+  @max_account_json 256_000_000
 
   # Only what a backup holds is unpacked: account.json and files/<id>.
   defp unzip(zip, dir) do
@@ -205,6 +245,7 @@ defmodule Wx.Backup do
          {:ok, [_comment | entries]} <- :zip.list_dir(archive),
          entries = for({:zip_file, name, info, _comment, offset, packed} <- entries, do: {name, elem(info, 1), offset, packed}),
          :ok <- if(length(entries) <= @max_entries and entries |> Enum.map(&elem(&1, 1)) |> Enum.sum() <= max, do: :ok, else: :too_big),
+         :ok <- if(Enum.all?(entries, fn {name, size, _, _} -> size <= entry_max(name, max) end), do: :ok, else: :json_too_big),
          :ok <- really_fits(zip, entries, max),
          names = for({name, _, _, _} <- entries, backup_entry?(name), do: name),
          :ok <- File.mkdir_p(dir),
@@ -212,6 +253,7 @@ defmodule Wx.Backup do
       {:ok, names}
     else
       :too_big -> {:error, 413, %{error: "too_large", message: "That backup unpacks to more than #{size_text(max)}."}}
+      :json_too_big -> {:error, 413, %{error: "too_large", message: "That backup's account.json is over #{size_text(entry_max(~c"account.json", max))}."}}
       _ -> not_a_backup
     end
   end
@@ -221,9 +263,10 @@ defmodule Wx.Backup do
     {:ok, file} = :file.open(zip, [:read, :raw, :binary])
 
     try do
-      Enum.reduce_while(entries, 0, fn {_name, _size, offset, packed}, total ->
-        case unpacked(file, offset, packed, max - total) do
+      Enum.reduce_while(entries, 0, fn {name, _size, offset, packed}, total ->
+        case unpacked(file, offset, packed, min(max - total, entry_max(name, max))) do
           n when is_integer(n) -> {:cont, total + n}
+          :too_big when name == ~c"account.json" -> {:halt, :json_too_big}
           problem -> {:halt, problem}
         end
       end)
@@ -284,6 +327,9 @@ defmodule Wx.Backup do
       true -> total
     end
   end
+
+  defp entry_max(~c"account.json", max), do: min(max, Application.get_env(:wxnderlist, :max_backup_account_json_bytes, @max_account_json))
+  defp entry_max(_name, max), do: max
 
   defp backup_entry?(~c"account.json"), do: true
   defp backup_entry?(~c"files/" ++ id), do: List.to_string(id) =~ ~r/\A[A-Za-z0-9-]{1,64}\z/
@@ -531,12 +577,14 @@ defmodule Wx.Backup do
 
     # History isn't synced, so it's written as is, with ids mapped and others named.
     entries =
-      for h <- data["history"] || [], known?.(h["entity_id"]) do
+      # Only what history records itself: an entry of a kind it doesn't know, or with other fields, can't be shown.
+      for %{"entity" => entity, "data" => %{} = snapshot} = h <- data["history"] || [], fields = Wx.History.fields(entity), fields != nil,
+          known?.(h["entity_id"]) and known?.(h["list_id"]) do
         actor = h["actor_id"]
-        data_map = Map.new(h["data"] || %{}, fn {k, v} -> {k, if(is_binary(v) and known?.(v), do: id.(v), else: v)} end)
+        data_map = snapshot |> Map.take(fields) |> Map.new(fn {k, v} -> {k, if(is_binary(v) and known?.(v), do: id.(v), else: v)} end)
         data_map = if actor && actor != me, do: Map.put(data_map, "imported_actor", name.(actor)), else: data_map
 
-        %{id: Wx.UUIDv7.generate(), entity: h["entity"], entity_id: id.(h["entity_id"]), list_id: id.(h["list_id"]),
+        %{id: Wx.UUIDv7.generate(), entity: entity, entity_id: id.(h["entity_id"]), list_id: id.(h["list_id"]),
           task_id: h["task_id"] && id.(h["task_id"]), actor_id: if(actor == me, do: user.id), data: data_map,
           created_at: parse_time(h["created_at"])}
       end

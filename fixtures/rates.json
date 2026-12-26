@@ -23,6 +23,7 @@
     "person": {"seconds": 3600, "max": 20},
     "network": {"seconds": 3600, "max": 60}
   },
+  "backup": {"person": {"seconds": 3600, "max": 10}},
   "diagnostic": {
     "person": {"seconds": 3600, "max": 5},
     "network": {"seconds": 3600, "max": 30}

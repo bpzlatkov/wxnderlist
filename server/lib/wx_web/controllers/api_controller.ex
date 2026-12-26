@@ -29,18 +29,25 @@ defmodule WxWeb.ApiController do
         conn |> put_status(401) |> json(%{error: "unauthorized"})
 
       user ->
-        Wx.Security.record(user, :exported)
-        case Wx.Backup.export(user) do
-          {:ok, zip, missing} ->
-            try do
-              # Files storage has lost, by name in account.json's missing_files.
-              conn |> put_resp_content_type("application/zip") |> put_resp_header("x-wx-missing-files", to_string(length(missing))) |> send_file(200, zip)
-            after
-              File.rm(zip)
-            end
+        Wx.Backup.one_at_a_time(user, fn ->
+          Wx.Security.record(user, :exported)
 
-          {:error, status, body} ->
-            conn |> put_status(status) |> json(body)
+          case Wx.Backup.export(user) do
+            {:ok, zip, missing} ->
+              try do
+                # Files storage has lost, by name in account.json's missing_files.
+                conn |> put_resp_content_type("application/zip") |> put_resp_header("x-wx-missing-files", to_string(length(missing))) |> send_file(200, zip)
+              after
+                File.rm(zip)
+              end
+
+            error ->
+              error
+          end
+        end)
+        |> case do
+          {:error, status, body} -> conn |> put_status(status) |> json(body)
+          conn -> conn
         end
     end
   end
@@ -54,9 +61,7 @@ defmodule WxWeb.ApiController do
 
     try do
       with %{} = user <- conn.assigns[:current_user] || :unauthorized,
-           {:ok, file} <- File.open(zip, [:write, :binary]),
-           {:ok, conn} <- read_all(conn, file, 0) |> tap(fn _ -> File.close(file) end),
-           {:ok, counts} <- Wx.Backup.restore(user, zip) do
+           {:ok, counts, conn} <- Wx.Backup.one_at_a_time(user, fn -> upload_and_restore(conn, user, zip) end) do
         json(conn, %{restored: counts})
       else
         :unauthorized -> conn |> put_status(401) |> json(%{error: "unauthorized"})
@@ -66,6 +71,14 @@ defmodule WxWeb.ApiController do
       end
     after
       File.rm(zip)
+    end
+  end
+
+  defp upload_and_restore(conn, user, zip) do
+    with {:ok, file} <- File.open(zip, [:write, :binary]),
+         {:ok, conn} <- read_all(conn, file, 0) |> tap(fn _ -> File.close(file) end),
+         {:ok, counts} <- Wx.Backup.restore(user, zip) do
+      {:ok, counts, conn}
     end
   end
 

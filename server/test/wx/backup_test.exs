@@ -221,4 +221,91 @@ defmodule Wx.BackupTest do
     {:ok, counts} = Backup.restore(user!("dan"), zip)
     refute Map.has_key?(counts, :note) or Map.has_key?(counts, :skipped)
   end
+
+  # Ann's backup with its account.json changed by `fun`, as a zip on disk.
+  defp changed_backup(user, fun) do
+    {:ok, zip, []} = Backup.export(user)
+    on_exit(fn -> File.rm(zip) end)
+    {:ok, entries} = :zip.unzip(String.to_charlist(zip), [:memory])
+    entries = for {name, bytes} <- entries, do: if(name == ~c"account.json", do: {name, bytes |> Jason.decode!() |> fun.() |> Jason.encode!()}, else: {name, bytes})
+    {:ok, {_, changed}} = :zip.create(~c"x.zip", entries, [:memory])
+    file!(changed)
+  end
+
+  test "an account.json too big to read is refused before unpacking, whatever the zip says its size is" do
+    Application.put_env(:wxnderlist, :max_backup_account_json_bytes, 1_000_000)
+    on_exit(fn -> Application.delete_env(:wxnderlist, :max_backup_account_json_bytes) end)
+    carol = user!("carol")
+    json = ~s({"format":"wxnderlist-backup","pad":") <> :binary.copy("a", 2_000_000) <> ~s("})
+    {:ok, {_, zip}} = :zip.create(~c"x.zip", [{~c"account.json", json}], [:memory])
+    assert byte_size(zip) < 100_000
+    assert {:error, 413, %{message: "That backup's account.json is over 1 MB."}} = Backup.restore(carol, file!(zip))
+
+    lying = :binary.replace(zip, <<byte_size(json)::little-32>>, <<10::little-32>>, [:global])
+    assert lying != zip
+    assert {:error, 413, %{message: "That backup's account.json is over 1 MB."}} = Backup.restore(carol, file!(lying))
+  end
+
+  test "restored history keeps only what history records: other kinds and other fields are left out", c do
+    zip =
+      changed_backup(c.ann, fn data ->
+        task_ids = MapSet.new(data["tasks"], & &1["id"])
+        h = Enum.find(data["history"], &(&1["entity"] == "task" and &1["entity_id"] in task_ids))
+        odd_kind = Map.merge(h, %{"id" => UUIDv7.generate(), "entity" => "bogus"})
+        extra = Map.merge(h, %{"id" => UUIDv7.generate(), "data" => Map.put(h["data"], "extra", "x")})
+        not_a_map = Map.put(h, "data", "text")
+        Map.put(data, "history", data["history"] ++ [odd_kind, extra, not_a_map, "not an entry"])
+      end)
+
+    {:ok, plain, []} = Backup.export(c.ann)
+    on_exit(fn -> File.rm(plain) end)
+    {:ok, %{history: before}} = Backup.restore(user!("dan"), plain)
+
+    carol = user!("carol")
+    {:ok, counts} = Backup.restore(carol, zip)
+    history = Backup.account(carol).history
+    # The one with another field came in, without it; the rest didn't.
+    assert counts.history == before + 1
+    assert Enum.all?(history, &(Wx.History.fields(&1.entity) != nil))
+    refute Enum.any?(history, &Map.has_key?(&1.data, "extra"))
+  end
+
+  test "one backup at a time for each person, and not too many", c do
+    me = self()
+
+    busy =
+      Task.async(fn ->
+        Backup.one_at_a_time(c.ann, fn ->
+          send(me, :started)
+          receive do: (:finish -> :done)
+        end)
+      end)
+
+    assert_receive :started
+    assert {:error, 409, %{error: "busy"}} = Backup.one_at_a_time(c.ann, fn -> :ran end)
+    # Someone else's isn't held up.
+    assert :ran = Backup.one_at_a_time(c.bob, fn -> :ran end)
+    send(busy.pid, :finish)
+    assert :done = Task.await(busy)
+    assert :ran = Backup.one_at_a_time(c.ann, fn -> :ran end)
+
+    most = Wx.Rates.all().backup.person.max
+    for _ <- 1..(most - 3), do: assert(:ran = Backup.one_at_a_time(c.ann, fn -> :ran end))
+    assert {:error, 429, %{error: "rate_limited"}} = Backup.one_at_a_time(c.ann, fn -> :ran end)
+  end
+
+  test "backups left behind by a server that stopped are deleted once they're old" do
+    old = Path.join(System.tmp_dir!(), "wx-restore-#{UUIDv7.generate()}")
+    new = Path.join(System.tmp_dir!(), "wx-backup-#{UUIDv7.generate()}.wxbackup")
+    File.mkdir_p!(Path.join(old, "files"))
+    File.write!(new, "zip")
+    File.touch!(old, System.os_time(:second) - 7 * 3600)
+    on_exit(fn ->
+      File.rm_rf(old)
+      File.rm(new)
+    end)
+    Backup.sweep_temp()
+    refute File.exists?(old)
+    assert File.exists?(new)
+  end
 end

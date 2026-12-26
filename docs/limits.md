@@ -35,7 +35,7 @@ An app checks a limit **before** it saves, and says what's full, so nothing you 
 | A file's name, and its type | 1,000 characters; 255 |
 | A profile picture | 10 MB (the same kind of upload URL; a new one sends the old one's bytes to be deleted) |
 | All of a person's files | 5 GB |
-| A backup | 2 GB of files (restoring: 2.1 GB uploaded, 3 GB unpacked) |
+| A backup | 2 GB of files (restoring: 2.1 GB uploaded, 3 GB unpacked, 256 MB of `account.json`) |
 | Settings in one write (`PUT /settings` with a list) | one for each setting there is (fixtures/settings.json), each key once |
 | Ids one request asks for (`?ids=`) | 1,000 (the apps ask for 100 at a time); more is a 422 |
 | Requests waiting on one connection | 1,000 |
@@ -61,6 +61,7 @@ These stop abuse, and are far above what anyone does by hand. These are the defa
 | Joining by an invite link (`invite_link_join`; a wrong link counts too, so links can't be guessed) | 100 an hour | 300 an hour |
 | Reports (of an invitation, a comment or a person; `report`) | 20 an hour | 60 an hour |
 | Diagnostic reports (`diagnostic`) | 5 an hour | 30 an hour |
+| Backups made or restored (`backup`; one at a time for each person) | 10 an hour | – |
 | Comments | 300 an hour | 1,000 an hour |
 | New to-dos (restoring a deleted one, and mail-in, count too) | 2,000 an hour | 5,000 an hour |
 | Uploads (bytes; files and profile pictures) | 5 GB a day | 20 GB a day |
@@ -91,7 +92,7 @@ Nothing holds a whole file in memory, so a 1 GB file doesn't make iOS stop the a
 - **Uploads** go from the file on disk (`URLSession.upload(fromFile:)`). Attaching a file on the iPhone copies it, never reads it.
 - **Downloads** go straight to disk (`URLSession.download`, `SyncEngine.downloadFile`), into the file cache.
 - **Pictures** in the apps are thumbnails ImageIO reads from the file (`Thumbnail`), never the whole picture.
-- **Backups** are built on disk: each file goes from storage to a temporary folder, then into the zip, and the zip is sent from disk. Restoring writes the upload to disk, unpacks it to a temporary folder (only `account.json` and `files/<id>`), and sends each file to storage from there (`Wx.Backup`). The server needs free disk of about twice a backup while it builds one. 2 GB keeps that small, and the zip well under 4 GB.
+- **Backups** are built on disk: each file goes from storage to a temporary folder, then into the zip, and the zip is sent from disk. Restoring writes the upload to disk, unpacks it to a temporary folder (only `account.json` and `files/<id>`), and sends each file to storage from there (`Wx.Backup`). `account.json` is read whole, so it can be 256 MB at most. A person makes or restores one backup at a time, and a server that stopped in the middle of one deletes what it left in the temporary folder when it starts again. The server needs free disk of about twice a backup while it builds one. 2 GB keeps that small, and the zip well under 4 GB.
 - Imports from other apps (Todoist, TickTick…) are read whole, so they're limited to 500 MB.
 - An import from Microsoft To Do reads up to 30,000 to-dos a list, holds them in memory until the person chooses (half an hour at most), and downloads files one at a time. One import a person at a time.
 

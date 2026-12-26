@@ -136,7 +136,7 @@ defmodule WxWeb.SettingsPane do
     files =
       consume_uploaded_entries(socket, :wunderlist, fn %{path: path}, entry ->
         cond do
-          source == "wxnderlist" and entry.ref == first.ref -> {:ok, %{"name" => entry.client_name, "restored" => Wx.Backup.restore(user, path)}}
+          source == "wxnderlist" and entry.ref == first.ref -> {:ok, %{"name" => entry.client_name, "restored" => Wx.Backup.one_at_a_time(user, fn -> Wx.Backup.restore(user, path) end)}}
           source == "wxnderlist" -> {:ok, %{"name" => entry.client_name}}
           entry.client_size > @max_import -> {:ok, %{"name" => entry.client_name, "too_large" => true}}
           true -> {:ok, %{"name" => entry.client_name, "content" => File.read!(path)}}

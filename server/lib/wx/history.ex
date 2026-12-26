@@ -47,6 +47,9 @@ defmodule Wx.History do
     "page" => ~w(plain_text deleted_at)
   }
 
+  @doc "The fields an entry of this kind records, or nil for a kind history doesn't have."
+  def fields(entity), do: Map.get(@fields, entity)
+
   @schemas %{Task => "task", Wx.List => "list", Wx.Note => "note", Wx.Comment => "comment", Wx.Attachment => "file", Wx.Subtask => "subtask", Wx.Link => "link", Wx.Page => "page"}
 
   # ── Recording ────────────────────────────────────────────────────────────

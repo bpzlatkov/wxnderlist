@@ -19,21 +19,27 @@ defmodule WxWeb.FileController do
         redirect(conn, to: "/sign_in")
 
       user ->
-        case Wx.Backup.export(user) do
-          {:ok, zip, missing} ->
-            Wx.Security.record(user, :exported)
+        Wx.Backup.one_at_a_time(user, fn ->
+          case Wx.Backup.export(user) do
+            {:ok, zip, missing} ->
+              Wx.Security.record(user, :exported)
 
-            try do
-              conn
-              |> put_resp_content_type("application/zip")
-              |> put_resp_header("content-disposition", ~s(attachment; filename="wxnderlist-#{Date.utc_today()}#{missing_name(missing)}.wxbackup"))
-              |> send_file(200, zip)
-            after
-              File.rm(zip)
-            end
+              try do
+                conn
+                |> put_resp_content_type("application/zip")
+                |> put_resp_header("content-disposition", ~s(attachment; filename="wxnderlist-#{Date.utc_today()}#{missing_name(missing)}.wxbackup"))
+                |> send_file(200, zip)
+              after
+                File.rm(zip)
+              end
 
-          {:error, status, %{message: message}} ->
-            conn |> put_status(status) |> text(message)
+            error ->
+              error
+          end
+        end)
+        |> case do
+          {:error, status, %{message: message}} -> conn |> put_status(status) |> text(message)
+          conn -> conn
         end
     end
   end
