@@ -37,6 +37,23 @@ defmodule Wx.DuplicateTest do
     assert uid == bob.id
   end
 
+  test "sent again, a duplicate answers with the copy it made: nothing twice, and nothing of yours goes" do
+    ann = user!("ann")
+    list = list!(ann, "Packing")
+    task!(ann, list, "passport")
+    new_id = Wx.UUIDv7.generate()
+    {:ok, %{tasks: 1}} = Router.call("POST", "lists/#{list.id}/duplicate", %{"id" => new_id}, ann)
+    {:ok, %{object: copy, tasks: 1}} = Router.call("POST", "lists/#{list.id}/duplicate", %{"id" => new_id}, ann)
+    assert copy.id == new_id
+    assert ["passport"] == Enum.map(Wx.Web.tasks(ann, {:list, new_id}), & &1.title)
+
+    # A list of your own, named as the copy: nothing is copied into it.
+    mine = list!(ann, "Mine")
+    task!(ann, mine, "keep me")
+    {:ok, %{tasks: 1}} = Router.call("POST", "lists/#{list.id}/duplicate", %{"id" => mine.id}, ann)
+    assert ["keep me"] == Enum.map(Wx.Web.tasks(ann, {:list, mine.id}), & &1.title)
+  end
+
   test "you can only duplicate lists you can see" do
     ann = user!("ann")
     eve = user!("eve")

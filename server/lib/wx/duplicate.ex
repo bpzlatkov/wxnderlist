@@ -14,11 +14,17 @@ defmodule Wx.Duplicate do
   alias Wx.Api.Router
 
   def list(user, list_id, params) do
+    # Sent again (the answer got lost): the copy is there already. Copying again would put
+    # every to-do in it twice, and a failure would then delete it.
+    retried? = is_binary(params["id"]) and Wx.UUIDv7.valid?(params["id"]) and Repo.exists?(from l in Wx.List, where: l.id == ^params["id"])
+
     with true <- Wx.Sync.Reads.readable_list?(user, list_id) || {:error, 404, %{error: "not_found"}},
          %Wx.List{} = source <- Repo.get(Wx.List, list_id),
          title = blank(params["title"]) || "#{if source.is_inbox, do: "Inbox", else: source.title} (copy)",
          {:ok, %{object: list} = reply} <- Router.call("POST", "lists", %{"id" => params["id"], "title" => title}, user) do
-      copy(user, list_id, list, reply)
+      if retried?,
+        do: {:ok, Map.put(reply, :tasks, Repo.aggregate(from(t in Task, where: t.list_id == ^list.id and is_nil(t.deleted_at)), :count))},
+        else: copy(user, list_id, list, reply)
     else
       nil -> {:error, 404, %{error: "not_found"}}
       other -> other
