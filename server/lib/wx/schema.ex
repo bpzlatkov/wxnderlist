@@ -63,7 +63,10 @@ defmodule Wx.User do
     |> validate_required([:name, :email])
     |> Wx.Limits.validate_text(:name, :name_length)
     |> validate_change(:avatar_key, fn :avatar_key, key ->
-      if is_nil(key) or String.starts_with?(key, "avatars/#{user.id}/"), do: [], else: [avatar_key: "must be one of your uploads"]
+      # Exactly what Wx.Accounts.avatar_upload/4 makes: nothing else is signed for download or deleted later.
+      if is_nil(key) or key =~ ~r"\Aavatars/#{user.id}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z",
+        do: [],
+        else: [avatar_key: "must be one of your uploads"]
     end)
     |> validate_format(:email, ~r/^[^\s@]+@[^\s@]+$/)
     |> unique_constraint(:email, name: :users_email_index)

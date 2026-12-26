@@ -50,6 +50,12 @@ defmodule Wx.AccountsTest do
     # Someone else's upload can't be claimed.
     assert {:error, {:invalid, _}} = Accounts.update_profile(bob, bob.id, %{"revision" => reload(bob).revision, "avatar_key" => key})
 
+    # Only a key the server made, even when storage has something there.
+    for other <- ["avatars/#{ann.id}/../../files/#{Wx.UUIDv7.generate()}", "avatars/#{ann.id}/x", "avatars/#{ann.id}/#{Wx.UUIDv7.generate()}/more"] do
+      Wx.Storage.Memory.put(other, "bytes")
+      assert {:error, _} = Accounts.update_profile(ann, ann.id, %{"revision" => reload(ann).revision, "avatar_key" => other})
+    end
+
     assert {:ok, %{url: _}} = Accounts.avatar_url(bob, ann.id)
     assert {:error, :not_found} = Accounts.avatar_url(eve, ann.id)
   end
