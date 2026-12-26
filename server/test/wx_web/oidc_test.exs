@@ -7,6 +7,7 @@ defmodule WxWeb.OIDCTest do
   # Not async: it changes the app's settings.
   use WxWeb.ConnCase, async: false
 
+  import Phoenix.LiveViewTest, only: [live: 2, has_element?: 2, has_element?: 3]
   import Wx.{SelfHostedHelpers, SyncHelpers}
   alias Wx.{FakeOIDC, Repo, User}
 
@@ -39,6 +40,19 @@ defmodule WxWeb.OIDCTest do
   defp sign_in_as(idp, claims, opts \\ []) do
     {conn, _url, q} = go()
     code = FakeOIDC.code(idp, q["nonce"], claims, opts)
+    conn |> recycle() |> get("/auth/oidc/callback", %{"code" => code, "state" => q["state"]})
+  end
+
+  # Signed in as `user`, linking their account at the provider from Settings.
+  defp link_as(idp, user, claims) do
+    conn =
+      build_conn()
+      |> Plug.Test.init_test_session(%{})
+      |> put_session(:token, Wx.Accounts.issue_token(user, "Web"))
+      |> post("/auth/oidc/link")
+
+    q = conn |> redirected_to(302) |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
+    code = FakeOIDC.code(idp, q["nonce"], claims)
     conn |> recycle() |> get("/auth/oidc/callback", %{"code" => code, "state" => q["state"]})
   end
 
@@ -134,6 +148,7 @@ defmodule WxWeb.OIDCTest do
     conn = sign_in_as(idp, claims("new-sub", "new@example.com", %{"groups" => ["wxnderlist"]}))
     user = signed_in(conn)
     assert %{email: "new@example.com", name: "Ann Avery", oidc_sub: "new-sub", server_admin: false} = Repo.get!(User, user.id)
+    assert ["signed_in", "oidc_account"] == for(e <- Wx.Security.events(user), do: e.kind)
     # Its name came from the provider: no question about it.
     refute redirected_to(conn, 302) == "/welcome"
   end
@@ -165,6 +180,8 @@ defmodule WxWeb.OIDCTest do
     idp |> sign_in_as(claims("bob-sub", bob.email, %{"groups" => []})) |> signed_in()
     refute Repo.get!(User, bob.id).server_admin
 
+    # An admin's account is linked from Settings, not by email.
+    assert idp |> link_as(ann, claims("ann-sub", ann.email)) |> redirected_to(302) == "/app/settings/account"
     # A provider that doesn't say the groups changes nothing.
     idp |> sign_in_as(claims("ann-sub", ann.email)) |> signed_in()
     assert Repo.get!(User, ann.id).server_admin
@@ -213,6 +230,56 @@ defmodule WxWeb.OIDCTest do
     Process.sleep(200)
     assert Process.alive?(pid) and Process.whereis(:oidc_unreachable) == pid
     build_conn() |> get("/auth/oidc") |> refused("Signing in with Pocket ID didn&#39;t work.")
+  end
+
+  test "an admin's account isn't linked by email: signed in, they link it in Settings, and then it signs in", %{idp: idp} do
+    self_host()
+    ann = admin!("Ann")
+    idp |> sign_in_as(claims("ann-sub", ann.email)) |> refused("That&#39;s an admin&#39;s account")
+    assert is_nil(Repo.get!(User, ann.id).oidc_sub)
+
+    conn = link_as(idp, ann, claims("ann-sub", "anything@example.com", %{"email_verified" => false}))
+    assert redirected_to(conn, 302) == "/app/settings/account"
+    assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "signs in to this one now"
+    assert %{oidc_sub: "ann-sub"} = Repo.get!(User, ann.id)
+    assert idp |> sign_in_as(claims("ann-sub", ann.email)) |> signed_in() |> Map.get(:id) == ann.id
+  end
+
+  test "linking a provider account that already signs in to another account here: refused, back in Settings", %{idp: idp} do
+    ann = user!("ann")
+    bob = user!("bob")
+    idp |> sign_in_as(claims("shared-sub", ann.email)) |> signed_in()
+    conn = link_as(idp, bob, claims("shared-sub", ann.email))
+    assert redirected_to(conn, 302) == "/app/settings/account"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "already signs in to another account"
+    assert is_nil(Repo.get!(User, bob.id).oidc_sub)
+  end
+
+  test "linking needs someone signed in, and a form" do
+    assert build_conn() |> post("/auth/oidc/link") |> redirected_to(302) == "/sign_in"
+    assert build_conn() |> get("/auth/oidc/link") |> response(404)
+  end
+
+  test "settings show whether the provider's account is linked, with a button to link it", %{idp: idp} do
+    ann = user!("ann")
+    conn = build_conn() |> Plug.Test.init_test_session(%{}) |> put_session(:token, Wx.Accounts.issue_token(ann, "Web"))
+    {:ok, view, _html} = live(conn, "/app/settings/account")
+    assert has_element?(view, "#oidc-link", "Not linked") and has_element?(view, ~s(#oidc-link form[action="/auth/oidc/link"]))
+    idp |> sign_in_as(claims("ann-sub", ann.email)) |> signed_in()
+    {:ok, view, _html} = live(conn, "/app/settings/account")
+    assert has_element?(view, "#oidc-link", "Linked") and not has_element?(view, "#oidc-link form")
+  end
+
+  test "an error from the provider is logged by its code, never more" do
+    {conn, _url, q} = go()
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        conn |> recycle() |> get("/auth/oidc/callback", %{"error" => "invalid_scope", "error_description" => "ann@example.com", "state" => q["state"]}) |> refused("didn&#39;t work")
+      end)
+
+    assert log =~ "OIDC sign-in failed at the provider: invalid_scope"
+    refute log =~ "ann@example.com"
   end
 
   test "off: no button, and its addresses aren't there" do

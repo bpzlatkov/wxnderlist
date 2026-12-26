@@ -351,6 +351,14 @@ defmodule WxWeb.SettingsPane do
         <span class="wx-quiet">Linked</span>
         <button type="button" phx-click="unlink_apple" phx-target="#settings-pane" data-confirm="Unlink your Apple ID? Sign in with Apple won't find this account any more.">Unlink…</button>
       </SettingsPage.setting>
+      <%!-- The server's identity provider (Wx.OIDC): linking goes there and back, so it's a form. --%>
+      <SettingsPage.setting :if={Wx.OIDC.on?() and @user.kind == "person"} label={Wx.OIDC.name()} id="oidc-link">
+        <span class="wx-quiet">{if @user.oidc_sub, do: "Linked", else: "Not linked"}</span>
+        <form :if={is_nil(@user.oidc_sub)} action="/auth/oidc/link" method="post">
+          <input type="hidden" name="_csrf_token" value={Phoenix.Controller.get_csrf_token()} />
+          <button>Link</button>
+        </form>
+      </SettingsPage.setting>
     </section>
 
     <section id="devices">

@@ -123,6 +123,8 @@ defmodule WxWeb.Router do
     pipe_through :browser
     get "/", OIDCController, :start
     get "/callback", OIDCController, :callback
+    # Signed in, linking your own account there (Settings ▸ Account): a form, with its forgery token.
+    post "/link", OIDCController, :link
   end
 
   # Apple posts the result here from its own page: no session or forgery check.

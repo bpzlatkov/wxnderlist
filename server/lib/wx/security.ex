@@ -72,6 +72,7 @@ defmodule Wx.Security do
       "apple_linked" -> "Linked an Apple ID"
       "apple_unlinked" -> "Unlinked the Apple ID"
       "oidc_linked" -> "Linked your #{d["name"]} account: it signs in here"
+      "oidc_account" -> "Made this account by signing in with #{d["name"]}"
       "signed_out" -> "Signed out #{if WxWeb.Browser.name?(device), do: "in", else: "on"} #{device}"
       "device_revoked" -> "Signed out #{device} from another device"
       "mcp_url_created" -> "Made a connector URL for “#{d["name"]}”"

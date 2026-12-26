@@ -11,8 +11,10 @@ defmodule Wx.OIDC do
      userinfo adds what the ID token leaves out (Authelia puts email and groups there).
   3. The account: the one this provider account signed in to before; else the one with its
      email, when the provider says the email is verified (it's linked then, which the
-     security log and the account's email say); else a new one, only for someone in
-     `OIDC_ALLOWED_GROUP`. With `OIDC_ALLOWED_GROUP`, signing in needs that group every time.
+     security log and the account's email say), but never an admin's; else a new one, only
+     for someone in `OIDC_ALLOWED_GROUP`. With `OIDC_ALLOWED_GROUP`, signing in needs that
+     group every time. Someone signed in links their own (`start/1` with their id): that's
+     how an admin does.
   4. `OIDC_ADMIN_GROUP` (self-hosted): people in it are made admins when they sign in, and
      people not in it members (never the last admin).
 
@@ -69,9 +71,9 @@ defmodule Wx.OIDC do
   Where to send the browser, and what its session keeps until it comes back:
   `{:ok, url, %{"state" => …, "nonce" => …, "verifier" => …}}`.
   """
-  def start do
+  def start(link_user_id \\ nil) do
     c = config()
-    pending = %{"state" => random(), "nonce" => random(), "verifier" => random()}
+    pending = %{"state" => random(), "nonce" => random(), "verifier" => random(), "link" => link_user_id}
 
     opts = %{redirect_uri: redirect_uri(), scopes: c.scopes, state: pending["state"], nonce: pending["nonce"], pkce_verifier: pending["verifier"]}
 
@@ -85,28 +87,58 @@ defmodule Wx.OIDC do
   end
 
   @doc """
-  The provider sent the browser back: `params` are its query, `pending` what `start/0` gave
+  The provider sent the browser back: `params` are its query, `pending` what `start/1` gave
   the session. `{:ok, %{user:, token:, new_user:, new_account:}}` like any sign-in, or
-  `{:error, reason}` (`message/1` says it in words).
+  `{:error, reason}` (`message/1` says it in words). When `start/1` was given someone's id,
+  that's who is linked (`{:ok, :linked}`): `opts[:signed_in]` must be them.
   """
   def finish(params, pending, opts \\ [])
 
-  def finish(%{"code" => code, "state" => state}, %{"state" => expected, "nonce" => nonce, "verifier" => verifier}, opts)
+  def finish(%{"code" => code, "state" => state}, %{"state" => expected, "nonce" => nonce, "verifier" => verifier} = pending, opts)
       when is_binary(code) and is_binary(state) and is_binary(expected) do
     c = config()
 
     with true <- Plug.Crypto.secure_compare(state, expected) || {:error, :expired},
          {:ok, token} <- retrieve(code, %{redirect_uri: redirect_uri(), nonce: nonce, pkce_verifier: verifier}),
-         claims = claims(token, c),
-         {:ok, user, new?, guessed?} <- account(claims, c) do
+         claims = claims(token, c) do
+      case pending["link"] do
+        nil -> signed_in(claims, c, opts)
+        id -> link_signed_in(id, opts[:signed_in], claims, c)
+      end
+    end
+  end
+
+  def finish(%{"error" => "access_denied"}, _pending, _opts), do: {:error, :cancelled}
+
+  # The provider's own error code (RFC 6749: a short word like invalid_scope), for whoever runs it.
+  def finish(%{"error" => error}, _pending, _opts) when is_binary(error) do
+    Logger.warning("OIDC sign-in failed at the provider: #{String.replace(error, ~r/[^a-z_]/, "") |> String.slice(0, 40)}")
+    {:error, :provider}
+  end
+
+  def finish(_params, _pending, _opts), do: {:error, :expired}
+
+  defp signed_in(claims, c, opts) do
+    with {:ok, user, new?, guessed?} <- account(claims, c) do
       admins(user, claims, c)
       Wx.Security.signed_in(user, opts[:device], "oidc", new?)
       {:ok, %{user: user, token: Accounts.issue_token(user, opts[:device]), new_user: new?, new_account: guessed?}}
     end
   end
 
-  def finish(%{"error" => "access_denied"}, _pending, _opts), do: {:error, :cancelled}
-  def finish(_params, _pending, _opts), do: {:error, :expired}
+  # Linking from Settings: the browser is signed in as the person who asked, and their provider
+  # account isn't another account's here.
+  defp link_signed_in(id, %User{id: id, kind: "person"} = user, %{"iss" => iss, "sub" => sub} = claims, c) when is_binary(iss) and is_binary(sub) do
+    with :ok <- allowed(groups(claims, c), c) do
+      case Repo.one(from u in User, where: u.oidc_issuer == ^iss and u.oidc_sub == ^sub and is_nil(u.deleted_at), select: u.id) do
+        nil -> with({:ok, _, _, _} <- link(user, iss, sub, :any), do: {:ok, :linked})
+        ^id -> {:ok, :linked}
+        _other -> {:error, :identity_taken}
+      end
+    end
+  end
+
+  defp link_signed_in(_id, _signed_in, _claims, _c), do: {:error, :expired}
 
   defp retrieve(code, opts) do
     c = config()
@@ -180,7 +212,7 @@ defmodule Wx.OIDC do
     cond do
       not Wx.SignIn.address?(email) -> {:error, :no_email}
       not verified?(claims, c) -> {:error, :unverified}
-      user = Accounts.get_user_by_email(email) -> link(user, iss, sub)
+      user = Accounts.get_user_by_email(email) -> link(user, iss, sub, :by_email)
       makes_accounts?() -> create(claims, email, iss, sub)
       true -> {:error, :not_added}
     end
@@ -188,32 +220,44 @@ defmodule Wx.OIDC do
 
   defp verified?(claims, c), do: c[:trust_email] == true or claims["email_verified"] in [true, "true"]
 
-  defp link(%User{kind: "person"} = user, iss, sub) do
-    if user.oidc_issuer == iss and is_binary(user.oidc_sub) and user.oidc_sub != sub do
-      {:error, :linked_elsewhere}
-    else
-      Repo.update_all(where(User, id: ^user.id), set: [oidc_issuer: iss, oidc_sub: sub])
-      Wx.Security.record(user, :oidc_linked, name: name())
-      user |> Wx.Emails.account_changed(:oidc_linked, name: name()) |> Wx.Mailer.send("account_changed")
-      # Someone an admin added, signing in for the first time: new to them.
-      case Wx.SelfHosted.on?() && Wx.Security.first_sign_in(user) do
-        %{"guessed" => guessed?} -> {:ok, Repo.get!(User, user.id), true, guessed?}
-        _ -> {:ok, Repo.get!(User, user.id), false, false}
-      end
+  # By email, never an admin's account: whoever can make the provider say an admin's address
+  # is theirs would be one. An admin signs in another way and links theirs in Settings.
+  defp link(%User{kind: "person"} = user, iss, sub, how) do
+    cond do
+      user.oidc_issuer == iss and is_binary(user.oidc_sub) and user.oidc_sub != sub -> {:error, :linked_elsewhere}
+      how == :by_email and Wx.People.admin?(user) -> {:error, :admin}
+      true -> linked(user, iss, sub)
     end
   end
 
-  defp link(_user, _iss, _sub), do: {:error, :not_added}
+  defp link(_user, _iss, _sub, _how), do: {:error, :not_added}
+
+  defp linked(user, iss, sub) do
+    Repo.update_all(where(User, id: ^user.id), set: [oidc_issuer: iss, oidc_sub: sub])
+    Wx.Security.record(user, :oidc_linked, name: name())
+    user |> Wx.Emails.account_changed(:oidc_linked, name: name()) |> Wx.Mailer.send("account_changed")
+
+    # Someone an admin added, signing in for the first time: new to them.
+    case Wx.SelfHosted.on?() && Wx.Security.first_sign_in(user) do
+      %{"guessed" => guessed?} -> {:ok, Repo.get!(User, user.id), true, guessed?}
+      _ -> {:ok, Repo.get!(User, user.id), false, false}
+    end
+  end
 
   defp create(claims, email, iss, sub) do
     given = Enum.find([claims["name"], claims["preferred_username"]], &(is_binary(&1) and String.trim(&1) != ""))
     name = if given, do: given |> String.trim() |> String.slice(0, Wx.Limits.get(:name_length)), else: Wx.SignIn.guess_name(email)
 
-    case Accounts.create_user(%{"email" => email, "name" => name}, by: :oidc) do
-      {:ok, user} ->
-        Repo.update_all(where(User, id: ^user.id), set: [oidc_issuer: iss, oidc_sub: sub])
-        {:ok, _} = Wx.SampleList.create(user)
-        {:ok, Repo.get!(User, user.id), true, is_nil(given)}
+    with true <- Repo.aggregate(where(User, [u], u.kind == "person" and is_nil(u.deleted_at)), :count) < Wx.People.max() || {:error, :full},
+         {:ok, user} <- Accounts.create_user(%{"email" => email, "name" => name}, by: :oidc) do
+      Repo.update_all(where(User, id: ^user.id), set: [oidc_issuer: iss, oidc_sub: sub])
+      {:ok, _} = Wx.SampleList.create(user)
+      Wx.Security.record(user, :oidc_account, name: name())
+      Wx.People.changed()
+      {:ok, Repo.get!(User, user.id), true, is_nil(given)}
+    else
+      {:error, :full} ->
+        {:error, :full}
 
       {:error, :closed} ->
         {:error, :not_added}
@@ -245,6 +289,9 @@ defmodule Wx.OIDC do
   def message(:not_added), do: "There's no account here for you. " <> Wx.SelfHosted.ask()
   def message(:no_email), do: "#{name()} didn't share your email address, so there's no account to sign in to. Ask whoever runs it to allow the email scope."
   def message(:unverified), do: "#{name()} didn't say your email address is verified, so it can't sign in to the account with that address. " <> Wx.SelfHosted.ask()
+  def message(:admin), do: "That's an admin's account: it isn't linked by email. Sign in another way, then link your #{name()} account in Settings ▸ Account."
+  def message(:identity_taken), do: "That #{name()} account already signs in to another account here."
+  def message(:full), do: "This server has as many people as it can. " <> Wx.SelfHosted.ask()
   def message(:linked_elsewhere), do: "The account with your email address signs in with another #{name()} account."
   def message(_), do: "Signing in with #{name()} didn't work. Try again."
 

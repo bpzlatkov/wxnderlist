@@ -6,9 +6,19 @@ defmodule WxWeb.OIDCController do
   """
   use WxWeb, :controller
 
-  def start(conn, _params) do
+  def start(conn, _params), do: go(conn, nil)
+
+  @doc "Someone signed in links their own account at the provider: it then signs in to theirs."
+  def link(conn, _params) do
+    case conn.assigns[:current_user] do
+      %Wx.User{kind: "person", id: id} -> go(conn, id)
+      _ -> redirect(conn, to: "/sign_in")
+    end
+  end
+
+  defp go(conn, link_user_id) do
     if Wx.OIDC.on?() do
-      case Wx.OIDC.start() do
+      case Wx.OIDC.start(link_user_id) do
         {:ok, url, pending} -> conn |> put_session(:oidc, pending) |> redirect(external: url)
         {:error, reason} -> failed(conn, reason)
       end
@@ -19,6 +29,8 @@ defmodule WxWeb.OIDCController do
 
   def callback(conn, params) do
     pending = get_session(conn, :oidc) || %{}
+    # Linking from Settings, by someone still signed in: they go back there, whatever happens.
+    linking? = is_binary(pending["link"]) and conn.assigns[:current_user] != nil
     # Used once, whatever happens.
     conn = delete_session(conn, :oidc)
 
@@ -27,7 +39,9 @@ defmodule WxWeb.OIDCController do
         conn |> put_status(404) |> text("This server doesn't sign in that way.")
 
       true ->
-        case Wx.OIDC.finish(params, pending, device: WxWeb.Browser.name(conn)) do
+        case Wx.OIDC.finish(params, pending, device: WxWeb.Browser.name(conn), signed_in: conn.assigns[:current_user]) do
+          {:ok, :linked} -> conn |> put_flash(:info, "Your #{Wx.OIDC.name()} account signs in to this one now.") |> redirect(to: "/app/settings/account")
+          {:error, reason} when linking? -> conn |> put_flash(:error, Wx.OIDC.message(reason) || "Not linked.") |> redirect(to: "/app/settings/account")
           {:ok, %{token: token, new_account: guessed?, new_user: new?}} -> WxWeb.Auth.sign_in(conn, token, nil, new_account: guessed?, new_user: new?)
           {:error, reason} -> failed(conn, reason)
         end

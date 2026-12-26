@@ -445,10 +445,16 @@ OIDC_NAME=Pocket ID
 How it finds the account:
 
 1. The account that this provider account signed in to before.
-2. Otherwise, the account with the provider's email, when the provider says the email is verified. They're linked from then on. The account's security log and its main email say so.
+2. Otherwise, the account with the provider's email, when the provider says the email is verified. They're linked from then on. The account's security log and its main email say so. An admin's account is never linked this way.
 3. Otherwise, a new account, only for someone in `OIDC_ALLOWED_GROUP`.
 
+Someone signed in can link their account at the provider in Settings ▸ Account (**Link**). That's how an admin does it: sign in another way first, with an email code or a sign-in link.
+
+Linking by email trusts the provider's word that the email is the person's. Use a provider where people can't set their own email and have it called verified: with Authelia, emails come from its users file or LDAP; with Pocket ID, don't let people edit their own account, or check that changing an email there makes it unverified.
+
 The provider has to share the email and the groups, in the ID token or from its userinfo endpoint. Both work.
+
+Taking someone out of a group, or out of the provider, doesn't sign them out here: the server only asks the provider when someone signs in. Remove them in [People](#people) too. With `OIDC_ALLOWED_GROUP`, take them out of the group first: otherwise signing in makes them a new account.
 
 **Authelia** (`configuration.yml`, under `identity_providers.oidc.clients`):
 
