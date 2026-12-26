@@ -5,7 +5,7 @@ defmodule Wx.Mailer do
   @doc "Whether this server sends email (without a provider, mail only goes to the log)."
   def on?, do: Application.get_env(:wxnderlist, __MODULE__)[:adapter] != Swoosh.Adapters.Logger
 
-  @kinds ~w(sign_in new_sign_in add_email delete_account invitation notification reminder report diagnostic alert test)
+  @kinds ~w(sign_in new_sign_in account_changed add_email delete_account invitation notification reminder report diagnostic alert test)
 
   @doc "The kinds of email `send/2` counts (`wx_emails_count` in Wx.Metrics)."
   def kinds, do: @kinds
@@ -465,6 +465,26 @@ defmodule Wx.Emails do
   end
 
   defp to_user(email, user), do: email |> to({user.name, user.email}) |> from(from())
+
+  @doc "Tells the account's main address that a way to sign in to it came or went (Wx.UserEmails)."
+  def account_changed(user, kind, detail \\ []) do
+    what =
+      case kind do
+        :email_added -> "#{detail[:email]} was added to your Wxnderlist account. It can sign in to it."
+        :email_removed -> "#{detail[:email]} was removed from your Wxnderlist account."
+        :apple_linked -> "An Apple ID was linked to your Wxnderlist account. It can sign in to it."
+        :apple_unlinked -> "The Apple ID was unlinked from your Wxnderlist account."
+      end
+
+    new()
+    |> to_user(user)
+    |> subject("Your Wxnderlist account changed")
+    |> text_body("""
+    #{what}
+
+    If that was you, there's nothing to do. If not, see Settings ▸ Account (#{url("/app/settings/account")}).
+    """)
+  end
 
   def new_sign_in(user, device, method) do
     new()

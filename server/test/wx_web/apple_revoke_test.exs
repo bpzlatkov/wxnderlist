@@ -93,6 +93,17 @@ defmodule WxWeb.AppleRevokeTest do
     assert {:ok, %{"sub" => "app.wxlist"}} = Wx.Push.JWT.verify(revoke["client_secret"], public)
   end
 
+  test "unlinking the Apple ID revokes its token too, and the account stays", %{conn: conn, private: private} do
+    user = sign_in(conn, private, "001.unlink", "code-4")
+    assert [:ok] = run_jobs()
+    assert_received {:apple, "/auth/token", _}
+
+    assert {:ok, %{apple: false}} = Wx.Api.Router.call("DELETE", "users/#{user.id}/apple_link", %{}, user)
+    assert %{apple_sub: nil, apple_refresh_token: nil, apple_client_id: nil, deleted_at: nil} = Repo.reload!(user)
+    assert [:ok] = run_jobs()
+    assert_received {:apple, "/auth/revoke", %{"token" => "refresh-for-code-4", "client_id" => "app.wxlist"}}
+  end
+
   test "deleted before Apple answered: the token is revoked as soon as it comes", %{conn: conn, private: private} do
     user = sign_in(conn, private, "001.quick", "code-2")
     :ok = Wx.Accounts.delete_account(user)

@@ -67,6 +67,10 @@ defmodule Wx.Security do
       # A browser's name has its own "on": "Safari on iPhone".
       "signed_in" -> "Signed in #{if WxWeb.Browser.name?(device), do: "with", else: "on"} #{device}" <> if(d["method"] in [nil, "email"], do: "", else: ", with #{String.capitalize(d["method"])}")
       "account_kept" -> "Added an email to this account"
+      "email_added" -> "Added #{d["email"]} to this account"
+      "email_removed" -> "Removed #{d["email"]} from this account"
+      "apple_linked" -> "Linked an Apple ID"
+      "apple_unlinked" -> "Unlinked the Apple ID"
       "signed_out" -> "Signed out #{if WxWeb.Browser.name?(device), do: "in", else: "on"} #{device}"
       "device_revoked" -> "Signed out #{device} from another device"
       "mcp_url_created" -> "Made a connector URL for “#{d["name"]}”"

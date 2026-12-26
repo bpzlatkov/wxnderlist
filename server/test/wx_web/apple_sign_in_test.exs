@@ -244,6 +244,27 @@ defmodule WxWeb.AppleSignInTest do
       end
     end
 
+    test "linking and unlinking an Apple ID is in the security log, and the account's email hears of it", %{private: private} do
+      ann = user!("ann")
+      ours = %{"identity_token" => for_server(private, "app.example.com", "s3cret"), "nonce_secret" => "s3cret"}
+      assert {:ok, %{apple: true}} = Wx.Api.Router.call("POST", "users/#{ann.id}/apple_link", ours, ann)
+      email = ann.email
+      assert_received {:email, %{subject: "Your Wxnderlist account changed", to: [{_, ^email}], text_body: "An Apple ID was linked" <> _}}
+      assert {:ok, %{apple: false}} = Wx.Api.Router.call("DELETE", "users/#{ann.id}/apple_link", %{}, ann)
+      assert Wx.Repo.get!(Wx.User, ann.id).apple_sub == nil
+      assert_received {:email, %{subject: "Your Wxnderlist account changed", to: [{_, ^email}], text_body: "The Apple ID was unlinked" <> _}}
+      assert ["apple_unlinked", "apple_linked" | _] = for(e <- Wx.Security.events(ann), do: e.kind)
+      assert Wx.Security.describe(hd(Wx.Security.events(ann))) == "Unlinked the Apple ID"
+
+      # Unlinking again changes nothing, and says nothing.
+      assert {:ok, %{apple: false}} = Wx.Api.Router.call("DELETE", "users/#{ann.id}/apple_link", %{}, ann)
+      assert length(Wx.Security.events(ann)) == 2
+
+      # An agent can't.
+      {:ok, %{agent: agent}} = Wx.Agents.create(ann, "Claude")
+      assert {:error, 403, _} = Wx.Api.Router.call("DELETE", "users/#{agent.id}/apple_link", %{}, agent)
+    end
+
     test "the nonce is the one the apps make (fixtures/apple_nonce.json)" do
       for c <- "../fixtures/apple_nonce.json" |> File.read!() |> Jason.decode!() |> Map.fetch!("cases") do
         assert Wx.AppleAuth.nonce(c["host"], c["secret"]) == c["nonce"]

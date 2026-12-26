@@ -109,6 +109,19 @@ defmodule WxWeb.SettingsMoreTest do
     assert render(view) =~ "Signed out Work iPhone from another device"
   end
 
+  test "a linked Apple ID shows, and unlinks", %{conn: conn} do
+    ann = user!("ann")
+    {:ok, _, html} = live(sign_in(conn, ann), "/app/settings/account")
+    refute html =~ "Apple ID"
+    ann |> Ecto.Changeset.change(apple_sub: "001234.abcdef") |> Wx.Repo.update!()
+    {:ok, view, _} = live(sign_in(conn, ann), "/app/settings/account")
+    assert has_element?(view, "#apple-id", "Apple ID")
+    html = render_click(pane(view), "unlink_apple", %{})
+    assert html =~ "Your Apple ID no longer signs in to this account."
+    refute has_element?(view, "#apple-id")
+    assert Wx.Repo.get!(Wx.User, ann.id).apple_sub == nil
+  end
+
   test "your name is saved on leaving the field; emptied, the name comes back", %{conn: conn} do
     ann = user!("ann")
     {:ok, view, _} = live(sign_in(conn, ann), "/app/settings/account")

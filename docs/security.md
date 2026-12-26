@@ -16,7 +16,8 @@ How people's data is protected. The connection to the server is encrypted when i
 - Device tokens expire after 90 days unused. Settings lists your devices and revokes any of them.
 - Signing in again in the Mac or iPhone app replaces its last sign-in there, which stops working. The app recognises itself by a random id it made, not by anything about the hardware: the iPhone app keeps it in the Keychain (it outlasts deleting the app), the Mac app in its own folder. The id signs nobody in, and only replaces sign-ins of the account being signed in to. A sign-in without one (a browser, an older app, `wx`) stays until it's signed out or expires.
 - The session cookie is `Secure`, and HSTS is sent, when the server's address is https (`PHX_SCHEME`).
-- Each account has a security log in Settings: sign-ins, new devices, revoked tokens, agents, exports. A new device signing in also sends an email.
+- Each account has a security log in Settings: sign-ins, new devices, revoked tokens, agents, exports, and emails and Apple IDs added or removed. A new device signing in, and an email or Apple ID added or removed, also sends an email to the main address (and to the old main one when it changes).
+- A linked Apple ID can be unlinked on the web, in Settings ▸ Account.
 
 ## People on a self-hosted server
 

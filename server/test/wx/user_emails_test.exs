@@ -30,6 +30,20 @@ defmodule Wx.UserEmailsTest do
     assert {:error, {:invalid, _}} = UserEmails.confirm(ann, "forged")
   end
 
+  test "adding or removing an email is in the security log, and the main address hears of it", %{ann: ann} do
+    add!(ann, "ann@work.example")
+    main = ann.email
+    assert_received {:email, %{subject: "Your Wxnderlist account changed", to: [{_, ^main}], text_body: "ann@work.example was added" <> _}}
+    assert [%{kind: "email_added", detail: %{"email" => "ann@work.example"}} | _] = Wx.Security.events(ann)
+
+    # Removing the main one: the new main one and the old one both hear of it.
+    assert {:ok, %Wx.Sync.Result{}} = UserEmails.remove(ann, ann.email)
+    assert_received {:email, %{subject: "Your Wxnderlist account changed", to: [{_, "ann@work.example"}]}}
+    assert_received {:email, %{subject: "Your Wxnderlist account changed", to: [{_, ^main}], text_body: ^main <> " was removed" <> _}}
+    assert [%{kind: "email_removed", detail: %{"email" => email}} | _] = Wx.Security.events(ann)
+    assert email == ann.email
+  end
+
   test "every email signs in and finds invitations", %{ann: ann, bob: bob} do
     add!(ann, "ann@work.example")
     assert Wx.Accounts.get_user_by_email("ANN@work.example").id == ann.id

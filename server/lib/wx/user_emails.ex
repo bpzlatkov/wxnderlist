@@ -169,6 +169,7 @@ defmodule Wx.UserEmails do
         length(list(user)) >= @max -> {:error, {:invalid, "An account can have #{@max} emails at most."}}
         true ->
           %UserEmail{id: UUIDv7.generate(), user_id: user.id, email: email, inserted_at: DateTime.utc_now()} |> Repo.insert!()
+          changed(user, :email_added, email: email)
           {:ok, user, email}
       end
     else
@@ -194,8 +195,19 @@ defmodule Wx.UserEmails do
           row = Repo.get!(User, user.id)
           %Result{value: row, changes: [row], users: users}
         end)
+        |> tap(fn
+          {:ok, %Result{value: row}} ->
+            # The old main address hears of it too: it no longer gets this account's email.
+            changed(row, :email_removed, email: email)
+            user |> Wx.Emails.account_changed(:email_removed, email: email) |> Wx.Mailer.send("account_changed")
+
+          _ ->
+            :ok
+        end)
+
       true ->
         Repo.delete_all(from e in UserEmail, where: e.user_id == ^user.id and fragment("lower(?)", e.email) == ^email)
+        changed(user, :email_removed, email: email)
         {:ok, %{removed: email}}
     end
   end
@@ -209,11 +221,34 @@ defmodule Wx.UserEmails do
         nil ->
           Repo.update_all(where(User, id: ^user.id), set: [apple_sub: sub])
           Wx.AppleTokens.keep(user, code, Wx.AppleAuth.client_id(claims))
+          changed(user, :apple_linked)
           {:ok, %{apple: true}}
       end
     else
       other -> {:error, {:invalid, Wx.AppleAuth.unchecked_message(other)}}
     end
+  end
+
+  @doc """
+  Unlinks the Apple ID: Sign in with Apple no longer finds this account (unless it shares an
+  email), and Apple's refresh token for it is revoked (Wx.AppleTokens).
+  """
+  def unlink_apple(%User{} = user) do
+    current = Repo.get!(User, user.id)
+    {n, _} = Repo.update_all(from(u in User, where: u.id == ^user.id and not is_nil(u.apple_sub)), set: [apple_sub: nil])
+
+    if n > 0 do
+      Wx.AppleTokens.revoke(current)
+      changed(user, :apple_unlinked)
+    end
+
+    {:ok, %{apple: false}}
+  end
+
+  # A way into the account came or went: it's in the security log, and the main address hears of it.
+  defp changed(user, kind, detail \\ []) do
+    Wx.Security.record(user, kind, detail)
+    if user.email, do: user |> Wx.Emails.account_changed(kind, detail) |> Wx.Mailer.send("account_changed")
   end
 
   @doc "Account deletion: the emails go at once, so the addresses are free again."
