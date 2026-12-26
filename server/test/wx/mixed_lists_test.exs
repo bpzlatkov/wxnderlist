@@ -57,6 +57,17 @@ defmodule Wx.MixedListsTest do
     assert Enum.any?(entries, &(&1.text =~ "turned it into a to-do")), inspect(Enum.map(entries, & &1.text))
   end
 
+  test "a link item's address is never a script or a file on one computer", c do
+    for url <- ["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,x", "vbscript:x", "file:///etc/passwd"] do
+      assert {:error, 422, %{fields: %{url: _}}} = Router.call("POST", "tasks", %{"id" => UUIDv7.generate(), "list_id" => c.list.id, "title" => "x", "position" => "a5", "kind" => "link", "url" => url}, c.ann)
+    end
+
+    # Other apps' addresses and ones without a scheme are still taken, as before.
+    for url <- ["message:%3Cid@example.com%3E", "example.com/page"] do
+      assert {:ok, _} = Router.call("POST", "tasks", %{"id" => UUIDv7.generate(), "list_id" => c.list.id, "title" => "x", "position" => "a5", "kind" => "link", "url" => url}, c.ann)
+    end
+  end
+
   test "a page item was called a note: older apps' \"note\" is stored as \"page\"", c do
     old = item!(c.ann, c.list, "Measurements", "note")
     assert old.kind == "page"

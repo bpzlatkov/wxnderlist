@@ -237,6 +237,8 @@ defmodule Wx.Task do
     # the title changes, so an older, longer title can still be completed or moved.
     |> validate_length(:title, max: @max_title)
     |> validate_length(:url, max: 4000)
+    # Like a link's (Wx.Link): never a script or a file on one computer, whatever opens it.
+    |> validate_format(:url, ~r/^(?!\s*(javascript|data|vbscript|file):)/i, message: "can't be a script or a file on one computer")
     |> only_todos_complete()
     |> Wx.Schema.Validations.validate_position(:position)
   end
